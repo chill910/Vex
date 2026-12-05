@@ -1,0 +1,438 @@
+use std::collections::HashSet;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Clone, Debug)]
+struct Line { file: PathBuf, number: usize, indent: usize, words: Vec<String> }
+
+fn tokens(s: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut chars = s.chars().peekable();
+    while let Some(&c) = chars.peek() {
+        if c.is_whitespace() { chars.next(); continue; }
+        if c == '#' { break; }
+        if c == '"' {
+            chars.next();
+            let mut value = String::new();
+            let mut closed = false;
+            while let Some(ch) = chars.next() {
+                match ch {
+                    '"' => { closed = true; break; }
+                    '\\' => match chars.next() {
+                        Some('n') => value.push('\n'), Some('t') => value.push('\t'),
+                        Some('"') => value.push('"'), Some('\\') => value.push('\\'),
+                        _ => return Err("séquence d'échappement invalide".into()),
+                    },
+                    _ => value.push(ch),
+                }
+            }
+            if !closed { return Err("chaîne non terminée".into()); }
+            out.push(format!("\"{}", value));
+        } else if c == ',' || c == '[' || c == ']' {
+            chars.next(); out.push(c.to_string());
+        } else {
+            let mut value = String::new();
+            while let Some(&ch) = chars.peek() {
+                if ch.is_whitespace() || ch == ',' || ch == '[' || ch == ']' || ch == '#' || ch == '"' { break; }
+                value.push(ch); chars.next();
+            }
+            if value.is_empty() { return Err("caractère inattendu".into()); }
+            out.push(value);
+        }
+    }
+    Ok(out)
+}
+
+fn read_lines(path: &Path, stack: &mut Vec<PathBuf>, loaded: &mut HashSet<PathBuf>, out: &mut Vec<Line>) -> Result<(), String> {
+    let path = fs::canonicalize(path).map_err(|e| format!("{} : {e}", path.display()))?;
+    if stack.contains(&path) { return Err(format!("import circulaire : {}", path.display())); }
+    if !loaded.insert(path.clone()) { return Ok(()); }
+    stack.push(path.clone());
+    let source = fs::read_to_string(&path).map_err(|e| format!("{} : {e}", path.display()))?;
+    for (i, raw) in source.lines().enumerate() {
+        let raw = raw.trim_end_matches('\r');
+        let indent = raw.chars().take_while(|c| *c == ' ').count();
+        if raw[indent..].starts_with('\t') { return Err(format!("{}:{} : tabulation interdite", path.display(), i+1)); }
+        let words = tokens(&raw[indent..]).map_err(|e| format!("{}:{} : {e}", path.display(), i+1))?;
+        if words.is_empty() { continue; }
+        if words[0] == "import" {
+            if indent != 0 || words.len() != 2 || !words[1].starts_with('"') { return Err(format!("{}:{} : import invalide", path.display(), i+1)); }
+            let target = path.parent().unwrap_or(Path::new(".")).join(&words[1][1..]);
+            read_lines(&target, stack, loaded, out)?;
+        } else { out.push(Line { file: path.clone(), number: i+1, indent, words }); }
+    }
+    stack.pop();
+    Ok(())
+}
+fn err(line: &Line, msg: &str) -> String { format!("{}:{} : {msg}", line.file.display(), line.number) }
+fn literal<'a>(line: &Line, word: &'a str) -> Result<&'a str, String> { word.strip_prefix('"').ok_or_else(|| err(line, "chaîne entre guillemets attendue")) }
+fn number(line: &Line, word: &str) -> Result<u32, String> { word.parse::<u32>().ok().filter(|n| *n <= 32767).ok_or_else(|| err(line, "entier attendu entre 0 et 32767")) }
+fn ident(line: &Line, word: &str) -> Result<(), String> {
+    let mut c = word.chars();
+    if !matches!(c.next(), Some('a'..='z' | 'A'..='Z' | '_')) || !c.all(|x| x.is_ascii_alphanumeric() || x == '_') { return Err(err(line, "identifiant invalide")); }
+    Ok(())
+}
+fn cstr(s: &str) -> String {
+    let mut out = String::from("\"");
+    for b in s.as_bytes() { match b { b'"' => out.push_str("\\\""), b'\\' => out.push_str("\\\\"), 32..=126 => out.push(*b as char), _ => out.push_str(&format!("\\{:03o}", b)) } }
+    out.push('"'); out
+}
+#[derive(Debug)]
+enum Action { Popup(String, String), Clear(String), Status(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
+#[derive(Debug)]
+enum Control {
+    Text(String,u32,u32), Input(String,String,u32,u32,u32),
+    Button(String,u32,u32,Vec<Action>), Checkbox(String,String,u32,u32,bool),
+    Dropdown(String,Vec<String>,u32,u32,u32), List(String,u32,u32,u32,u32), Status(String),
+    Start(Vec<Action>), Timer(u32,Vec<Action>), Close(Vec<Action>),
+}
+#[derive(Debug)]
+struct Program { title: String, width: u32, height: u32, dark: bool, controls: Vec<Control> }
+fn actions(control: &Control) -> Option<&Vec<Action>> {
+    match control { Control::Button(_,_,_,a) | Control::Start(a) | Control::Timer(_,a) | Control::Close(a) => Some(a), _ => None }
+}
+fn actions_mut(control: &mut Control) -> Option<&mut Vec<Action>> {
+    match control { Control::Button(_,_,_,a) | Control::Start(a) | Control::Timer(_,a) | Control::Close(a) => Some(a), _ => None }
+}
+fn parse(lines: &[Line]) -> Result<Program, String> {
+    let first = lines.first().ok_or("fichier vide")?;
+    let w = &first.words;
+    if first.indent != 0 || w.len() != 5 || w[0] != "window" || w[2] != "size" || !["dark", "light"].contains(&w[4].as_str()) { return Err(err(first, "attendu : window \"titre\" size largeurxhauteur dark|light")); }
+    let title = literal(first, &w[1])?.to_string();
+    let (x,y) = w[3].split_once('x').ok_or_else(|| err(first, "taille attendue sous la forme 400x200"))?;
+    let (width,height) = (number(first,x)?,number(first,y)?);
+    if width == 0 || height == 0 { return Err(err(first, "taille de fenêtre nulle")); }
+    let mut program = Program { title, width, height, dark: w[4] == "dark", controls: Vec::new() };
+    let mut inputs = HashSet::new();
+    let mut names = HashSet::new();
+    let mut checkboxes = HashSet::new();
+    let mut dropdowns = HashSet::new();
+    let mut lists = HashSet::new();
+    let mut has_status = false;
+    let mut has_start = false;
+    let mut has_close = false;
+    let mut child_indent = None;
+    let mut action_indent = None;
+    for line in &lines[1..] {
+        let w = &line.words;
+        if line.indent == 0 { return Err(err(line, "une seule fenêtre est permise")); }
+        let base = *child_indent.get_or_insert(line.indent);
+        if line.indent == base {
+            action_indent = None;
+            let control = match w[0].as_str() {
+                "text" if w.len() == 6 && w[2] == "at" && w[4] == "," => Control::Text(literal(line,&w[1])?.into(),number(line,&w[3])?,number(line,&w[5])?),
+                "input" if w.len() == 9 && w[3] == "at" && w[5] == "," && w[7] == "width" => {
+                    ident(line,&w[1])?;
+                    if !names.insert(w[1].clone()) { return Err(err(line,"nom de contrôle déjà déclaré")); }
+                    inputs.insert(w[1].clone());
+                    Control::Input(w[1].clone(),literal(line,&w[2])?.into(),number(line,&w[4])?,number(line,&w[6])?,number(line,&w[8])?)
+                }
+                "button" if w.len() == 6 && w[2] == "at" && w[4] == "," => Control::Button(literal(line,&w[1])?.into(),number(line,&w[3])?,number(line,&w[5])?,Vec::new()),
+                "checkbox" if (w.len() == 7 || w.len() == 8 && w[7] == "checked") && w[3] == "at" && w[5] == "," => {
+                    ident(line,&w[1])?; if !names.insert(w[1].clone()) { return Err(err(line,"nom de contrôle déjà déclaré")); }
+                    checkboxes.insert(w[1].clone());
+                    Control::Checkbox(w[1].clone(),literal(line,&w[2])?.into(),number(line,&w[4])?,number(line,&w[6])?,w.len()==8)
+                }
+                "dropdown" if w.len() >= 11 && w[2] == "[" => {
+                    ident(line,&w[1])?; if !names.insert(w[1].clone()) { return Err(err(line,"nom de contrôle déjà déclaré")); }
+                    let end = w.iter().position(|v| v == "]").ok_or_else(|| err(line,"liste de choix non terminée"))?;
+                    if end < 4 || w.len() != end+7 || w[end+1] != "at" || w[end+3] != "," || w[end+5] != "width" { return Err(err(line,"dropdown mal formé")); }
+                    let mut items=Vec::new();
+                    for (i,word) in w[3..end].iter().enumerate() {
+                        if i%2==0 { items.push(literal(line,word)?.to_string()); } else if word != "," { return Err(err(line,"virgule attendue")); }
+                    }
+                    if (end-3)%2 == 0 { return Err(err(line,"choix manquant")); }
+                    dropdowns.insert(w[1].clone());
+                    Control::Dropdown(w[1].clone(),items,number(line,&w[end+2])?,number(line,&w[end+4])?,number(line,&w[end+6])?)
+                }
+                "list" if w.len()==8 && w[2]=="at" && w[4]=="," && w[6]=="size" => {
+                    ident(line,&w[1])?; if !names.insert(w[1].clone()) { return Err(err(line,"nom de contrôle déjà déclaré")); }
+                    let (x,y)=w[7].split_once('x').ok_or_else(||err(line,"taille de liste invalide"))?;
+                    lists.insert(w[1].clone());
+                    Control::List(w[1].clone(),number(line,&w[3])?,number(line,&w[5])?,number(line,x)?,number(line,y)?)
+                }
+                "status" if w.len()==4 && w[2]=="at" && w[3]=="bottom" => {
+                    if has_status { return Err(err(line,"une seule barre d'état est permise")); } has_status=true;
+                    Control::Status(literal(line,&w[1])?.into())
+                }
+                "on" if w.len()==2 && w[1]=="start" => { if has_start { return Err(err(line,"on start déjà déclaré")); } has_start=true; Control::Start(Vec::new()) }
+                "on" if w.len()==2 && w[1]=="close" => { if has_close { return Err(err(line,"on close déjà déclaré")); } has_close=true; Control::Close(Vec::new()) }
+                "every" if w.len()==3 && w[2]=="seconds" => { let n=number(line,&w[1])?; if n==0 { return Err(err(line,"période nulle")); } Control::Timer(n,Vec::new()) }
+                _ => return Err(err(line,"instruction de fenêtre inconnue ou mal formée")),
+            };
+            program.controls.push(control);
+        } else if line.indent > base {
+            let expected = *action_indent.get_or_insert(line.indent);
+            if line.indent != expected { return Err(err(line,"indentation incohérente")); }
+            let action = match w[0].as_str() {
+                "popup" if w.len()==3 => Action::Popup(literal(line,&w[1])?.into(),literal(line,&w[2])?.into()),
+                "clear" if w.len()==3 && w[1]=="input" => Action::Clear(w[2].clone()),
+                "set" if w.len()==6 && w[1]=="text" && w[2]=="of" && w[3]=="status" && w[4]=="to" => Action::Status(literal(line,&w[5])?.into()),
+                "close" if w.len()==1 => Action::Close,
+                "add" if w.len()==9 && w[1]=="input" && w[3]=="with" && w[4]=="dropdown" && w[6]=="to" && w[7]=="list" => Action::AddTask(w[2].clone(),w[5].clone(),w[8].clone()),
+                "remove" if w.len()==6 && w[1]=="selected" && w[2]=="from" && w[3]=="list" && w[5]=="confirmed" => Action::RemoveSelected(w[4].clone()),
+                "save" if w.len()==5 && w[1]=="list" && w[3]=="to" => Action::SaveList(w[2].clone(),literal(line,&w[4])?.into(),None),
+                "save" if w.len()==8 && w[1]=="list" && w[3]=="to" && w[5]=="if" && w[6]=="checked" => Action::SaveList(w[2].clone(),literal(line,&w[4])?.into(),Some(w[7].clone())),
+                "load" if w.len()==5 && w[1]=="list" && w[3]=="from" => Action::LoadList(w[2].clone(),literal(line,&w[4])?.into()),
+                _ => return Err(err(line,"action inconnue ou mal formée")),
+            };
+            match program.controls.last_mut().and_then(actions_mut) { Some(a) => a.push(action), None => return Err(err(line,"action attendue sous un bouton ou un événement")) }
+        } else { return Err(err(line,"indentation incohérente")); }
+    }
+    for control in &program.controls {
+        if let Some(list) = actions(control) { for action in list { match action {
+            Action::Popup(title,msg) => { interpolation(title,&inputs)?; interpolation(msg,&inputs)?; },
+            Action::Status(msg) => { if !has_status { return Err("barre d'état non déclarée".into()); } interpolation(msg,&inputs)?; },
+            Action::Clear(name) => if !inputs.contains(name) { return Err(format!("champ inconnu : {name}")); },
+            Action::Close => if matches!(control, Control::Close(_)) { return Err("close ne peut pas être utilisé dans on close".into()); },
+            Action::AddTask(input,dropdown,list) => { if !inputs.contains(input) || !dropdowns.contains(dropdown) || !lists.contains(list) { return Err("add : contrôle inconnu ou de type incorrect".into()); } },
+            Action::RemoveSelected(list) | Action::LoadList(list,_) => if !lists.contains(list) { return Err(format!("liste inconnue : {list}")); },
+            Action::SaveList(list,_,checkbox) => { if !lists.contains(list) { return Err(format!("liste inconnue : {list}")); } if let Some(name) = checkbox { if !checkboxes.contains(name) { return Err(format!("case inconnue : {name}")); } } },
+        } } }
+    }
+    Ok(program)
+}
+fn interpolation(s: &str, inputs: &HashSet<String>) -> Result<Vec<(bool,String)>, String> {
+    let mut result = Vec::new(); let mut rest = s;
+    while let Some(i) = rest.find('{') {
+        if i > 0 { result.push((false,rest[..i].into())); }
+        let end = rest[i+1..].find('}').ok_or("interpolation non terminée")? + i + 1;
+        let name = &rest[i+1..end];
+        if !inputs.contains(name) { return Err(format!("champ inconnu dans l'interpolation : {name}")); }
+        result.push((true,name.into())); rest = &rest[end+1..];
+    }
+    if rest.contains('}') { return Err("accolade inattendue dans une chaîne".into()); }
+    if !rest.is_empty() { result.push((false,rest.into())); }
+    Ok(result)
+}
+fn wide(s: &str) -> String {
+    let values = s.encode_utf16().map(|u| u.to_string()).collect::<Vec<_>>().join(",");
+    if values.is_empty() { "0".into() } else { format!("{values},0") }
+}
+fn emit_actions(c: &mut String, list: &[Action], inputs: &HashSet<String>) -> Result<(), String> {
+    for action in list { match action {
+        Action::Popup(title,msg) => {
+            c.push_str("{ char title[4096] = {0}, message[4096] = {0}, value[2048];\n");
+            for (target, source) in [("title", title),("message",msg)] {
+                for (field, part) in interpolation(source,inputs)? {
+                    if field { c.push_str(&format!("GetWindowTextA(field_{part}, value, sizeof(value)); strncat({target}, value, sizeof({target}) - strlen({target}) - 1);\n")); }
+                    else { c.push_str(&format!("strncat({target}, {}, sizeof({target}) - strlen({target}) - 1);\n",cstr(&part))); }
+                }
+            }
+            c.push_str("MessageBoxA(main_window, message, title, MB_OK); }\n");
+        }
+        Action::Clear(name) => c.push_str(&format!("SetWindowTextA(field_{name}, \"\");\n")),
+        Action::Status(msg) => {
+            c.push_str("{ char text[4096] = {0}, value[2048];\n");
+            for (field, part) in interpolation(msg,inputs)? {
+                if field { c.push_str(&format!("GetWindowTextA(field_{part}, value, sizeof(value)); strncat(text, value, sizeof(text) - strlen(text) - 1);\n")); }
+                else { c.push_str(&format!("strncat(text, {}, sizeof(text) - strlen(text) - 1);\n",cstr(&part))); }
+            }
+            c.push_str("SetWindowTextA(status_window, text); }\n");
+        }
+        Action::Close => c.push_str("PostMessageA(main_window, WM_CLOSE, 0, 0);\n"),
+        Action::AddTask(input,dropdown,list) => c.push_str(&format!("vex_add_task(field_{input}, field_{dropdown}, field_{list});\n")),
+        Action::RemoveSelected(list) => c.push_str(&format!("vex_remove_selected(field_{list});\n")),
+        Action::SaveList(list,path,checkbox) => {
+            if let Some(name) = checkbox { c.push_str(&format!("if (SendMessageA(field_{name}, BM_GETCHECK, 0, 0) == BST_CHECKED) ")); }
+            c.push_str(&format!("vex_save_list(field_{list}, {});\n",cstr(path)));
+        }
+        Action::LoadList(list,path) => c.push_str(&format!("vex_load_list(field_{list}, {});\n",cstr(path))),
+    } }
+    Ok(())
+}
+fn generate(p: &Program) -> Result<String, String> {
+    let inputs: HashSet<String> = p.controls.iter().filter_map(|c| if let Control::Input(n,_,_,_,_) = c {Some(n.clone())} else {None}).collect();
+    let has_status = p.controls.iter().any(|c| matches!(c, Control::Status(_)));
+    let mut c = String::from("#include <windows.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\nstatic HWND main_window;\n");
+    if has_status { c.push_str("static HWND status_window;\n"); }
+    if p.dark { c.push_str("static HBRUSH dark_brush;\n"); }
+    let mut handles: Vec<&str> = p.controls.iter().filter_map(|control| match control {
+        Control::Input(n,_,_,_,_) | Control::Checkbox(n,_,_,_,_) | Control::Dropdown(n,_,_,_,_) | Control::List(n,_,_,_,_) => Some(n.as_str()), _ => None
+    }).collect(); handles.sort();
+    for n in handles { c.push_str(&format!("static HWND field_{};\n",n)); }
+    let mut used_add = false; let mut used_remove = false; let mut used_save = false; let mut used_load = false;
+    for control in &p.controls { if let Some(list) = actions(control) { for action in list { match action {
+        Action::AddTask(..) => used_add = true, Action::RemoveSelected(..) => used_remove = true,
+        Action::SaveList(..) => used_save = true, Action::LoadList(..) => used_load = true, _ => ()
+    } } } }
+    if used_add { c.push_str(r#"
+static void vex_add_task(HWND input, HWND combo, HWND list) {
+    char title[2048], priority[1024], item[3072];
+    int index;
+    GetWindowTextA(input, title, sizeof(title));
+    if (!title[0]) { MessageBoxA(main_window, "Saisissez une tache.", "Vex", MB_OK | MB_ICONWARNING); return; }
+    index = (int)SendMessageA(combo, CB_GETCURSEL, 0, 0);
+    if (index == CB_ERR || SendMessageA(combo, CB_GETLBTEXTLEN, index, 0) >= (LRESULT)sizeof(priority)) { MessageBoxA(main_window, "Priorite invalide.", "Vex", MB_OK | MB_ICONERROR); return; }
+    SendMessageA(combo, CB_GETLBTEXT, index, (LPARAM)priority);
+    if (strlen(title) + strlen(priority) + 4 >= sizeof(item)) { MessageBoxA(main_window, "Texte trop long.", "Vex", MB_OK | MB_ICONERROR); return; }
+    strcpy(item, "["); strcat(item, priority); strcat(item, "] "); strcat(item, title);
+    if (SendMessageA(list, LB_ADDSTRING, 0, (LPARAM)item) < 0) MessageBoxA(main_window, "Ajout impossible.", "Vex", MB_OK | MB_ICONERROR);
+    else SetWindowTextA(input, "");
+}
+"#); }
+    if used_remove { c.push_str(r#"
+static void vex_remove_selected(HWND list) {
+    LRESULT index = SendMessageA(list, LB_GETCURSEL, 0, 0);
+    if (index == LB_ERR) { MessageBoxA(main_window, "Selectionnez une tache.", "Vex", MB_OK | MB_ICONWARNING); return; }
+    if (MessageBoxA(main_window, "Supprimer la tache selectionnee ?", "Confirmation", MB_YESNO | MB_ICONQUESTION) == IDYES)
+        SendMessageA(list, LB_DELETESTRING, (WPARAM)index, 0);
+}
+"#); }
+    if used_save { c.push_str(r#"
+static void vex_save_list(HWND list, const char *path) {
+    LRESULT count = SendMessageA(list, LB_GETCOUNT, 0, 0), i;
+    FILE *file = fopen(path, "wb");
+    if (!file || count == LB_ERR) { if (file) fclose(file); MessageBoxA(main_window, "Impossible de sauvegarder.", "Vex", MB_OK | MB_ICONERROR); return; }
+    for (i = 0; i < count; ++i) {
+        LRESULT length = SendMessageA(list, LB_GETTEXTLEN, (WPARAM)i, 0);
+        char *text;
+        if (length == LB_ERR || !(text = (char*)malloc((size_t)length + 1))) { fclose(file); MessageBoxA(main_window, "Echec de sauvegarde.", "Vex", MB_OK | MB_ICONERROR); return; }
+        SendMessageA(list, LB_GETTEXT, (WPARAM)i, (LPARAM)text);
+        if (fputs(text, file) == EOF || fputc('\n', file) == EOF) { free(text); fclose(file); MessageBoxA(main_window, "Echec de sauvegarde.", "Vex", MB_OK | MB_ICONERROR); return; }
+        free(text);
+    }
+    if (fclose(file) != 0) MessageBoxA(main_window, "Echec de sauvegarde.", "Vex", MB_OK | MB_ICONERROR);
+}
+"#); }
+    if used_load { c.push_str(r#"
+static void vex_load_list(HWND list, const char *path) {
+    char line[4096];
+    FILE *file = fopen(path, "rb");
+    if (!file) return;
+    SendMessageA(list, LB_RESETCONTENT, 0, 0);
+    while (fgets(line, sizeof(line), file)) {
+        size_t len = strlen(line);
+        if (len && line[len-1] != '\n' && !feof(file)) { MessageBoxA(main_window, "Ligne de fichier trop longue.", "Vex", MB_OK | MB_ICONERROR); break; }
+        while (len && (line[len-1] == '\n' || line[len-1] == '\r')) line[--len] = 0;
+        if (SendMessageA(list, LB_ADDSTRING, 0, (LPARAM)line) < 0) { MessageBoxA(main_window, "Chargement incomplet.", "Vex", MB_OK | MB_ICONERROR); break; }
+    }
+    if (ferror(file)) MessageBoxA(main_window, "Lecture impossible.", "Vex", MB_OK | MB_ICONERROR);
+    fclose(file);
+}
+"#); }
+    c.push_str("static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {\n switch(m) {\n case WM_COMMAND:\n switch(LOWORD(w)) {\n");
+    let mut id = 100u32;
+    for control in &p.controls { if let Control::Button(_,_,_,list) = control {
+        c.push_str(&format!("case {id}: if (HIWORD(w) == BN_CLICKED) {{\n"));
+        emit_actions(&mut c,list,&inputs)?;
+        c.push_str("} return 0;\n"); id += 1;
+    }}
+    c.push_str("} break;\n");
+    if has_status { c.push_str("case WM_SIZE: if (status_window) MoveWindow(status_window, 0, HIWORD(l) > 24 ? HIWORD(l)-24 : 0, LOWORD(l), 24, TRUE); return 0;\n"); }
+    if p.dark { c.push_str("case WM_CTLCOLORSTATIC: SetTextColor((HDC)w, RGB(240,240,240)); SetBkColor((HDC)w, RGB(40,40,40)); return (LRESULT)dark_brush;\n"); }
+    c.push_str("case WM_TIMER: switch (w) {\n");
+    let mut timer = 1u32;
+    for control in &p.controls { if let Control::Timer(_,list) = control {
+        c.push_str(&format!("case {timer}:\n")); emit_actions(&mut c,list,&inputs)?; c.push_str("return 0;\n"); timer += 1;
+    }}
+    c.push_str("} break;\ncase WM_CLOSE:\n");
+    for control in &p.controls { if let Control::Close(list) = control { emit_actions(&mut c,list,&inputs)?; } }
+    c.push_str("DestroyWindow(h); return 0;\n case WM_DESTROY: PostQuitMessage(0); return 0;\n } return DefWindowProcA(h,m,w,l); }\nint WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmd, int show) {\n WNDCLASSA wc = {0}; MSG msg; (void)prev; (void)cmd;\n wc.lpfnWndProc = proc; wc.hInstance = instance; wc.lpszClassName = \"VexWindow\"; wc.hCursor = LoadCursor(NULL, IDC_ARROW);\n");
+    c.push_str(if p.dark { " dark_brush = CreateSolidBrush(RGB(40,40,40)); wc.hbrBackground = dark_brush;\n" } else { " wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);\n" });
+    c.push_str(&format!(" if (!RegisterClassA(&wc)) return 1;\n main_window = CreateWindowExA(0, wc.lpszClassName, {}, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, {}, {}, NULL, NULL, instance, NULL);\n if (!main_window) return 1;\n",cstr(&p.title),p.width,p.height));
+    id = 100;
+    timer = 1;
+    for control in &p.controls { match control {
+        Control::Text(t,x,y) => c.push_str(&format!(" CreateWindowExA(0, \"STATIC\", {}, WS_CHILD|WS_VISIBLE, {x}, {y}, 300, 24, main_window, NULL, instance, NULL);\n",cstr(t))),
+        Control::Input(n,placeholder,x,y,width) => c.push_str(&format!(" field_{n} = CreateWindowExA(WS_EX_CLIENTEDGE, \"EDIT\", \"\", WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL, {x}, {y}, {width}, 25, main_window, NULL, instance, NULL);\n {{ static const WCHAR hint[] = {{{}}}; SendMessageW(field_{n}, 0x1501, 0, (LPARAM)hint); }}\n",wide(placeholder))),
+        Control::Button(t,x,y,_) => { c.push_str(&format!(" CreateWindowExA(0, \"BUTTON\", {}, WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON, {x}, {y}, 110, 28, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n",cstr(t))); id += 1; }
+        Control::Checkbox(n,t,x,y,checked) => { c.push_str(&format!(" {{ HWND box = field_{n} = CreateWindowExA(0, \"BUTTON\", {}, WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX, {x}, {y}, 190, 24, main_window, NULL, instance, NULL);",cstr(t))); if *checked { c.push_str(" SendMessageA(box, BM_SETCHECK, BST_CHECKED, 0);"); } c.push_str(" }\n"); }
+        Control::Dropdown(n,items,x,y,width) => { c.push_str(&format!(" {{ HWND combo = field_{n} = CreateWindowExA(0, \"COMBOBOX\", \"\", WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL, {x}, {y}, {width}, 200, main_window, NULL, instance, NULL);\n")); for item in items { c.push_str(&format!(" SendMessageA(combo, CB_ADDSTRING, 0, (LPARAM){});\n",cstr(item))); } c.push_str(" SendMessageA(combo, CB_SETCURSEL, 0, 0); }\n"); }
+        Control::List(n,x,y,width,height) => c.push_str(&format!(" field_{n} = CreateWindowExA(WS_EX_CLIENTEDGE, \"LISTBOX\", \"\", WS_CHILD|WS_VISIBLE|WS_VSCROLL|LBS_NOTIFY, {x}, {y}, {width}, {height}, main_window, NULL, instance, NULL);\n")),
+        Control::Status(t) => c.push_str(&format!(" status_window = CreateWindowExA(0, \"STATIC\", {}, WS_CHILD|WS_VISIBLE|SS_SUNKEN, 0, 0, 0, 24, main_window, NULL, instance, NULL);\n {{ RECT r; GetClientRect(main_window, &r); MoveWindow(status_window, 0, r.bottom > 24 ? r.bottom-24 : 0, r.right, 24, TRUE); }}\n",cstr(t))),
+        Control::Timer(seconds,_) => { c.push_str(&format!(" SetTimer(main_window, {timer}, {}, NULL);\n",seconds*1000)); timer+=1; }
+        Control::Start(_) | Control::Close(_) => ()
+    }}
+    c.push_str(" ShowWindow(main_window, show); UpdateWindow(main_window);\n");
+    for control in &p.controls { if let Control::Start(list) = control { emit_actions(&mut c,list,&inputs)?; } }
+    c.push_str(" while (GetMessageA(&msg, NULL, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageA(&msg); }\n");
+    if p.dark { c.push_str(" DeleteObject(dark_brush);\n"); }
+    c.push_str(" return 0;\n}\n");
+    Ok(c)
+}
+fn compiler() -> Result<(String,Vec<String>),String> {
+    let mut choices: Vec<(String,Vec<String>)> = Vec::new();
+    if let Ok(local) = env::var("LOCALAPPDATA") { choices.push((Path::new(&local).join("Vex/tcc/tcc.exe").to_string_lossy().into_owned(),vec![])); }
+    choices.extend([(String::from("tcc"),vec![]),(String::from("zig"),vec!["cc".into()]),(String::from("gcc"),vec![]),(String::from("cl"),vec![])]);
+    for (program,args) in choices {
+        let test = if program.ends_with("cl") { "/?" } else { "--version" };
+        if Command::new(&program).arg(test).output().is_ok() { return Ok((program,args)); }
+    }
+    Err("aucun compilateur C trouvé : installez tcc, zig, gcc ou les outils MSVC".into())
+}
+fn compile(c: &str, output: &Path) -> Result<(),String> {
+    let (tool, mut args) = compiler()?;
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
+    let tmp = env::temp_dir().join(format!("vex-{}-{stamp}.c",std::process::id()));
+    fs::write(&tmp,c).map_err(|e| e.to_string())?;
+    let name = Path::new(&tool).file_stem().and_then(|s|s.to_str()).unwrap_or("");
+    if name.eq_ignore_ascii_case("cl") { args.extend(["/nologo".into(),"/O1".into(),tmp.to_string_lossy().into_owned(),format!("/Fe:{}",output.display()),"/link".into(),"/SUBSYSTEM:WINDOWS".into(),"user32.lib".into(),"gdi32.lib".into()]); }
+    else if name.eq_ignore_ascii_case("tcc") { args.extend(["-mwindows".into(),tmp.to_string_lossy().into_owned(),"-o".into(),output.to_string_lossy().into_owned(),"-luser32".into(),"-lgdi32".into()]); }
+    else { args.extend(["-Os".into(),"-s".into(),"-Wl,--subsystem,windows".into(),tmp.to_string_lossy().into_owned(),"-o".into(),output.to_string_lossy().into_owned(),"-luser32".into(),"-lgdi32".into()]); }
+    let result = Command::new(&tool).args(&args).output();
+    let _ = fs::remove_file(&tmp);
+    let result = result.map_err(|e| format!("échec du lancement de {tool} : {e}"))?;
+    if !result.status.success() { return Err(format!("échec de {tool} :\n{}{}",String::from_utf8_lossy(&result.stdout),String::from_utf8_lossy(&result.stderr))); }
+    Ok(())
+}
+fn main_impl() -> Result<(),String> {
+    let args: Vec<String> = env::args().collect();
+    if args.len() == 2 && args[1] == "version" { println!("Vex 0.1.0 - prototype Win32"); return Ok(()); }
+    if args.len() != 3 || !["check","build","run"].contains(&args[1].as_str()) { return Err("usage : vex <check|build|run> fichier.vx, ou vex version".into()); }
+    let path = Path::new(&args[2]);
+    let mut lines = Vec::new(); read_lines(path,&mut Vec::new(),&mut HashSet::new(),&mut lines)?;
+    let p = parse(&lines)?; let c = generate(&p)?;
+    if args[1] == "check" { println!("Syntaxe valide."); return Ok(()); }
+    let output = if args[1] == "run" { let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos(); env::temp_dir().join(format!("vex-{}-{stamp}.exe",std::process::id())) } else { path.with_extension("exe") };
+    compile(&c,&output)?;
+    println!("{} : {:.1} Ko",output.display(),fs::metadata(&output).map_err(|e|e.to_string())?.len() as f64 / 1024.0);
+    if args[1] == "run" { let status = Command::new(&output).status(); let _ = fs::remove_file(&output); let status = status.map_err(|e|e.to_string())?; if !status.success() { return Err(format!("application terminée avec {status}")); } }
+    Ok(())
+}
+fn main() -> ExitCode { match main_impl() { Ok(()) => ExitCode::SUCCESS, Err(e) => { eprintln!("Erreur : {e}"); ExitCode::FAILURE } } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn line(indent:usize,s:&str)->Line { Line { file: "test.vx".into(), number: 1, indent, words: tokens(s).unwrap() } }
+    #[test] fn exemple_valide() {
+        let p = parse(&[line(0,"window \"App\" size 400x200 dark"), line(4,"input username \"Nom\" at 20, 55 width 220"),line(4,"button \"Bonjour\" at 250, 55"),line(8,"popup \"Salut\" \"Bonjour {username}\"")]).unwrap();
+        assert!(generate(&p).unwrap().contains("GetWindowTextA(field_username"));
+    }
+    #[test] fn champ_inconnu() { assert!(parse(&[line(0,"window \"App\" size 400x200 light"),line(4,"button \"A\" at 1, 2"),line(8,"popup \"T\" \"{missing}\"")]).is_err()); }
+    #[test] fn controles_et_evenements() {
+        let p = parse(&[
+            line(0, "window \"Test\" size 720x480 dark"),
+            line(4, "input entree \"Nom\" at 20, 20 width 200"),
+            line(4, "checkbox auto \"Auto\" at 20, 50 checked"),
+            line(4, "dropdown priorite [\"Low\", \"High\"] at 220, 50 width 140"),
+            line(4, "list taches at 20, 100 size 680x260"),
+            line(4, "status \"Pret\" at bottom"),
+            line(4, "on start"), line(8, "set text of status to \"Bonjour {entree}\""),
+            line(4, "every 5 seconds"), line(8, "clear input entree"),
+            line(4, "on close"), line(8, "popup \"Fin\" \"Au revoir\""),
+        ]).unwrap();
+        let c = generate(&p).unwrap();
+        for pattern in ["BS_AUTOCHECKBOX", "CB_ADDSTRING", "LISTBOX", "WM_SIZE", "WM_TIMER", "WM_CLOSE", "SetTimer(main_window, 1, 5000", "SetWindowTextA(status_window"] { assert!(c.contains(pattern), "{pattern}"); }
+    }
+    #[test] fn controles_invalides() {
+        assert!(parse(&[line(0,"window \"A\" size 400x200 light"),line(4,"every 0 seconds")]).is_err());
+        assert!(parse(&[line(0,"window \"A\" size 400x200 light"),line(4,"on close"),line(8,"close")]).is_err());
+        assert!(parse(&[line(0,"window \"A\" size 400x200 light"),line(4,"button \"X\" at 1, 2"),line(8,"clear input absent")]).is_err());
+    }
+    #[test] fn application_taches() {
+        let mut lines = Vec::new();
+        read_lines(Path::new("examples/task_manager.vx"), &mut Vec::new(), &mut HashSet::new(), &mut lines).unwrap();
+        let code = generate(&parse(&lines).unwrap()).unwrap();
+        for pattern in ["vex_add_task(field_task_input, field_priority_box, field_task_list)", "vex_remove_selected(field_task_list)", "vex_save_list(field_task_list", "vex_load_list(field_task_list", "BM_GETCHECK"] { assert!(code.contains(pattern), "{pattern}"); }
+    }
+    #[test] fn references_de_controles_verifiees() {
+        let source = [line(0, "window \"Test\" size 400x200 light"), line(4, "button \"Ajouter\" at 20, 20"), line(8, "add input absent with dropdown absent to list absent")];
+        assert!(parse(&source).is_err());
+    }
+    #[test] fn echappement_c() { assert_eq!(cstr("é\""), "\"\\303\\251\\\"\""); }
+}

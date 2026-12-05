@@ -1,0 +1,17 @@
+window "Controles Vex" size 720x480 dark
+    text "Saisissez un nom puis cliquez sur Bonjour." at 20, 20
+    input nom "Votre nom" at 20, 55 width 200
+    button "Bonjour" at 240, 55
+        set text of status to "Bonjour {nom}"
+        popup "Salutation" "Bonjour {nom}"
+        clear input nom
+    checkbox auto_save "Enregistrement automatique" at 20, 100 checked
+    dropdown priorite ["Low", "Medium", "High"] at 240, 100 width 140
+    list taches at 20, 140 size 660x250
+    status "Pret" at bottom
+    on start
+        set text of status to "Application demarree"
+    every 30 seconds
+        set text of status to "Application toujours ouverte"
+    on close
+        popup "Au revoir" "Fermeture de la fenetre."
