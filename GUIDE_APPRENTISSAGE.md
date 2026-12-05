@@ -65,3 +65,46 @@ $exe = Join-Path $env:TEMP 'vex_test\task_manager.exe'
 ```
 
 La commande seule `$env:TEMP\vex_test\task_manager.exe` n'est pas une invocation valide. Voir le README pour créer le dossier et compiler l'exemple dans ce chemin.
+
+## 10. Dépanner la compilation et le lancement sous Windows
+
+Les messages suivants correspondent à des étapes différentes :
+
+- **`Permission denied` pendant `vex build`** : le compilateur n'a pas pu écrire le fichier de sortie. Un exécutable déjà ouvert ou un problème de droits peuvent en être la cause. Fermez d'abord l'application, puis réessayez. Un dossier temporaire neuf permet de vérifier si le problème concerne le fichier de sortie initial.
+- **`CommandNotFoundException` au lancement** : vérifiez le chemin avec `Test-Path` et lancez un chemin construit avec `&`, comme dans la section précédente.
+- **`Ressources système insuffisantes pour terminer le service demandé` au lancement** : Windows a refusé de démarrer l'exécutable. Ce message seul ne permet pas de déterminer si la cause vient de Windows, de la sécurité, de l'exécutable généré ou de la chaîne de compilation. Une compilation qui affiche une taille ne prouve pas que le programme pourra être exécuté ; 11 Ko n'indique pas non plus, à lui seul, une erreur.
+
+### Reproduire dans un dossier neuf
+
+Depuis la racine du dépôt dans PowerShell, avec `target\release\vex.exe` déjà disponible :
+
+```powershell
+$dir = Join-Path $env:TEMP ('vex_diag_' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $dir | Out-Null
+Copy-Item .\examples\task_manager.vx $dir
+$source = Join-Path $dir 'task_manager.vx'
+$exe = Join-Path $dir 'task_manager.exe'
+& .\target\release\vex.exe build $source
+if ($LASTEXITCODE -ne 0) { throw 'La compilation a échoué.' }
+Get-Item -LiteralPath $exe | Select-Object FullName, Length, LastWriteTime
+& $exe
+```
+
+### Comparer avec une fenêtre minimale
+
+Dans la même session PowerShell et le même dossier, compilez ce programme avec **le même** `vex.exe`. L'encodage ASCII convient ici car le texte est volontairement composé de caractères ASCII ; il évite aussi l'ajout d'une marque d'ordre des octets par certaines versions de PowerShell.
+
+```powershell
+$mini = Join-Path $dir 'mini.vx'
+@'
+window "Test" size 300x150 light
+    text "Bonjour" at 20, 20
+'@ | Set-Content -LiteralPath $mini -Encoding Ascii
+& .\target\release\vex.exe build $mini
+if ($LASTEXITCODE -ne 0) { throw 'La compilation du test a échoué.' }
+$miniExe = Join-Path $dir 'mini.exe'
+Get-Item -LiteralPath $miniExe | Select-Object FullName, Length, LastWriteTime
+& $miniExe
+```
+
+Si les deux programmes échouent, notez les deux messages et vérifiez les ressources dans le Gestionnaire des tâches. Après avoir enregistré votre travail, un redémarrage peut aider à distinguer un problème temporaire. Consultez aussi l'Historique de protection de Sécurité Windows, sans désactiver la protection. Si seul le gestionnaire de tâches échoue, conservez les deux exécutables pour comparer la sortie du compilateur. Dans les deux cas, transmettez les messages exacts, la version de Windows et la sortie de `vex version` ; la cause ne peut pas être établie à partir du seul message d'erreur.

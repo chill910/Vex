@@ -57,3 +57,11 @@ cargo build --release
 **Plan :** compiler et lancer `examples/compteur.vx`. Cliquer plusieurs fois sur Ajouter, puis sur Remettre.
 
 **Voix off :** « Une variable numérique garde sa valeur entre les clics. Le compilateur vérifie aussi les types des affectations et expressions. Les conditions et les boucles while et repeat sont prises en charge ; les fonctions et la boucle for ne le sont pas encore. »
+
+## Dépannage : compilation réussie, lancement refusé
+
+**Plan :** dans PowerShell, afficher le chemin et la taille avec `Get-Item -LiteralPath $exe`, puis essayer `& $exe`. Montrer ensuite le test de fenêtre minimale de la section 10 du guide.
+
+**Voix off :** « Une taille affichée par le compilateur confirme la création du fichier, pas son bon démarrage. Si Windows signale des ressources système insuffisantes, nous ne pouvons pas conclure à une cause unique. Comparons d'abord avec une fenêtre minimale compilée par le même Vex, dans un dossier temporaire neuf. Notons les deux résultats, vérifions les ressources et l'Historique de protection, puis conservons les exécutables si le problème doit être étudié. »
+
+**Plan :** afficher `GUIDE_APPRENTISSAGE.md`, section 10. Ne pas désactiver l'antivirus ni présenter le redémarrage comme une correction garantie.
