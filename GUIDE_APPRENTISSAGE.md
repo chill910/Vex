@@ -1,0 +1,40 @@
+# Découvrir le prototype Vex
+
+## 1. Préparer les outils
+
+Installez Rust et un compilateur C Windows compatible. Compilez le compilateur avec `cargo build --release`. Vérifiez le fichier d'exemple avec `target\release\vex.exe check examples\bonjour.vx`, puis produisez l'application avec `target\release\vex.exe build examples\bonjour.vx`.
+
+## 2. Construire une fenêtre
+
+`window` signifie « fenêtre ». Il prend un titre, `size` suivi d'une largeur et d'une hauteur séparées par `x`, puis `light` ou `dark`. Indentez les contrôles avec des espaces. `text` affiche un texte ; `at` introduit les coordonnées horizontale et verticale. La taille indiquée est celle de la fenêtre extérieure, pas de sa zone cliente.
+
+## 3. Lire et utiliser du texte
+
+`input` déclare un champ nommé, son indication initiale, sa position et sa largeur (`width`). `button` crée un bouton. Une instruction `popup` indentée sous celui-ci affiche une boîte de dialogue quand on clique. Dans son titre ou son message, `{nom}` insère le texte actuel du champ nommé. Les noms doivent être uniques et composés de lettres ASCII, chiffres et traits de soulignement ; le premier caractère ne peut pas être un chiffre.
+
+## 4. Imports
+
+Une ligne `import "autre.vx"` à la racine inclut un fichier relatif au fichier qui importe. Les inclusions répétées ne sont traitées qu'une fois, et les cycles sont signalés. Le résultat doit toujours contenir une seule fenêtre. Les fonctions et modules indépendants ne sont pas encore disponibles.
+
+## Exercice corrigé
+
+Créez un champ `prenom` et affichez-le au clic :
+
+```vex
+window "Exercice" size 400x200 light
+    input prenom "Prenom" at 20, 20 width 200
+    button "Afficher" at 240, 20
+        popup "Message" "Bonjour {prenom}"
+```
+
+Modifiez le texte du champ et cliquez à nouveau : la valeur affichée est lue au moment du clic. Pour les limites actuelles, notamment l'absence de listes et d'opérations de fichiers générales, consultez le README.
+
+## 5. Contrôles et événements disponibles
+
+Le fichier `examples/controles.vx` montre `checkbox`, `dropdown`, `list` et `status`. La case et la liste déroulante sont affichées et réagissent à la souris ; ces contrôles peuvent être utilisés par les actions spécialisées de l’exemple de tâches, mais ne fournissent pas encore de variables générales. `on start` s'exécute après la création des contrôles, `every 30 seconds` déclenche une action périodique et `on close` s'exécute avant la fermeture. Dans ces blocs ou dans un bouton, `clear input nom` vide un champ et `set text of status to "texte"` change la barre d'état. Les interpolations de ces textes sont limitées aux champs `input`.
+
+## 6. Exemple de tâches et sauvegarde
+
+`examples/task_manager.vx` montre une application simple. Saisissez une tâche, choisissez une priorité et cliquez sur Ajouter. Sélectionnez une ligne puis cliquez sur Supprimer : une confirmation apparaît. Sauvegarder écrit `taskflow.txt` dans le répertoire courant, Recharger lit ce fichier, et le démarrage le recharge s'il existe. Lorsque la case est cochée, les boutons Ajouter et Supprimer déclenchent aussi une sauvegarde. Le fichier est écrasé directement ; sauvegardez-le séparément si son contenu est important.
+
+Les instructions spécialisées `add input ... with dropdown ... to list ...`, `remove selected from list ... confirmed`, `save list ... to ...` et `load list ... from ...` manipulent les contrôles de cet exemple. Elles ne sont pas des listes ou des opérations de fichiers générales. Les variables, fonctions, boucles, conditions générales et enregistrements restent indisponibles.

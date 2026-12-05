@@ -1,0 +1,19 @@
+window "TaskFlow" size 720x480 light
+    text "Gestionnaire de taches" at 20, 20
+    input task_input "Nouvelle tache" at 20, 60 width 400
+    button "Ajouter" at 440, 60
+        add input task_input with dropdown priority_box to list task_list
+        save list task_list to "taskflow.txt" if checked auto_save
+    checkbox auto_save "Sauvegarde automatique" at 20, 105 checked
+    dropdown priority_box ["Low", "Medium", "High"] at 240, 105 width 140
+    list task_list at 20, 150 size 660x220
+    button "Supprimer" at 20, 380
+        remove selected from list task_list confirmed
+        save list task_list to "taskflow.txt" if checked auto_save
+    button "Sauvegarder" at 150, 380
+        save list task_list to "taskflow.txt"
+    button "Recharger" at 280, 380
+        load list task_list from "taskflow.txt"
+    status "Pret" at bottom
+    on start
+        load list task_list from "taskflow.txt"

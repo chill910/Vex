@@ -1,1 +1,71 @@
-# Vex
+# Vex — prototype Win32
+
+Vex est un prototype de langage à indentation. Son compilateur Rust, sans dépendance Cargo, traduit un sous-ensemble de `.vx` en C puis utilise un compilateur C pour construire une application graphique Win32. Les exécutables utilisent les bibliothèques système de Windows ; ils n'embarquent pas de machine virtuelle. Leur taille dépend du compilateur et n'est pas garantie.
+
+**Ce dépôt n'implémente pas encore l'intégralité du langage demandé.** Voir les limites ci-dessous avant de l'utiliser.
+
+## Prérequis et construction
+
+Sur Windows, installez Rust et un compilateur C Windows : TCC, Zig, GCC/MinGW ou MSVC. Pour MSVC, utilisez une console développeur. Depuis le dépôt :
+
+```powershell
+cargo test
+cargo build --release
+.\target\release\vex.exe check .\examples\task_manager.vx
+.\target\release\vex.exe build .\examples\task_manager.vx
+.\examples\task_manager.exe
+```
+
+`vex check fichier.vx` vérifie la syntaxe et les références aux contrôles, sans appeler de compilateur C. `vex build fichier.vx` produit un exécutable à côté de la source, supprime son fichier C temporaire et affiche sa taille. `vex run fichier.vx` construit un exécutable temporaire, attend sa fermeture puis le supprime. `vex version` indique la version du prototype.
+
+La compilation graphique utilise le sous-système Windows. GCC et Zig utilisent `-Os -s -Wl,--subsystem,windows`, MSVC ses options équivalentes, et TCC `-mwindows` : TCC ne prend pas en charge les mêmes options d'optimisation que GCC. Le compilateur cherche TCC dans `%LOCALAPPDATA%\Vex\tcc\tcc.exe`, puis les outils dans le PATH. Les erreurs des outils sont affichées.
+
+## Scripts PowerShell
+
+Avec `vex.exe` déjà compilé ou présent dans le PATH, et `build.ps1` et `install.ps1` côte à côte :
+
+```powershell
+.\build.ps1 .\examples\task_manager.vx
+```
+
+En l'absence d'outil C, ce script utilise `install.ps1 -CompilerOnly` pour installer TCC dans `%LOCALAPPDATA%\Vex\tcc`. Le script d'installation télécharge une **distribution tierce** de TinyCC-builder, épinglée au 4 décembre 2026 et vérifiée par SHA-256 ; si cette archive n'est plus disponible, l'installation échoue. Il n'exécute pas les scripts supplémentaires contenus dans l'archive.
+
+Pour installer également le binaire depuis la dernière release GitHub :
+
+```powershell
+.\install.ps1
+```
+
+L'installation de `vex.exe` exige une release contenant un asset `vex.exe` dont GitHub fournit l'empreinte SHA-256. Elle ajoute `%LOCALAPPDATA%\Vex\bin` au PATH utilisateur sans droits administrateur. **Le dépôt est actuellement privé et ne possède pas de release** : le téléchargement anonyme ne peut donc pas fonctionner en l'état. Il faut publier une release accessible avant d'utiliser ce mode ; à défaut, compiler avec Cargo comme indiqué ci-dessus. Le script ne demande pas de jeton ni ne gère l'authentification aux dépôts privés.
+
+## Syntaxe disponible
+
+```vex
+window "My App" size 400x200 light
+    text "Welcome to Vex!" at 20, 20
+    input username "Enter your name" at 20, 55 width 220
+    button "Say Hello" at 250, 55
+        popup "Greeting" "Hello, {username}!"
+```
+
+Une fenêtre unique est acceptée ; les contrôles partagent la même indentation en espaces. `text`, `input`, `button`, `checkbox`, `dropdown`, `list` et `status` créent des contrôles. Les actions d'un bouton, de `on start`, de `on close` et de `every N seconds` sont indentées sous leur déclaration. Les actions disponibles sont `popup`, `clear input nom`, `set text of status to "message"` et `close` (interdit dans `on close`). Les chaînes de popup et de statut peuvent interpoler des champs `input` avec `{nom}`. Les échappements sont `\n`, `\t`, `\"` et `\\` ; `#` introduit un commentaire.
+
+L'exemple `examples/task_manager.vx` utilise également ces actions spécialisées :
+
+```vex
+add input task_input with dropdown priority_box to list task_list
+remove selected from list task_list confirmed
+save list task_list to "taskflow.txt"
+save list task_list to "taskflow.txt" if checked auto_save
+load list task_list from "taskflow.txt"
+```
+
+L'ajout préfixe le texte par la priorité, la suppression demande une confirmation, et la sauvegarde écrit une ligne par entrée. Le fichier est relatif au **répertoire courant du processus** et la sauvegarde écrase directement son contenu ; elle n'est pas atomique. La case ne déclenche pas elle-même de sauvegarde : elle conditionne les actions de sauvegarde après ajout et suppression. Les erreurs sont signalées par une boîte de dialogue ; un fichier absent au chargement est ignoré.
+
+La barre d'état suit la largeur de la fenêtre. `dark` colore son fond et les libellés statiques, sans appliquer un thème sombre complet à tous les contrôles. Les textes utilisent actuellement les API ANSI de Windows : les caractères non ASCII peuvent être mal affichés selon la page de codes. Les minuteurs s'exécutent sur le thread de l'interface et ne sont pas de haute précision.
+
+`import "fichier.vx"` est résolu à la racine relativement au fichier courant, avec détection des cycles et déduplication. Les fichiers sont concaténés logiquement : le résultat doit former une seule fenêtre valide. Ce n'est pas encore un système de modules général.
+
+## Limites importantes
+
+Les enregistrements, listes de données générales, variables, fonctions, conditions générales, boucles, événements de sélection et de double-clic, opérations de fichiers générales, JSON, processus et boîtes de dialogue de fichiers ne sont **pas implémentés**. Les actions de liste ci-dessus sont spécialisées et ne remplacent pas ces fonctionnalités. Les instructions inconnues sont rejetées. Le gestionnaire de tâches est une démonstration limitée, et non l'application complète initialement demandée. Ce prototype n'est pas une version 1.0 prête pour la production.

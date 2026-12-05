@@ -1,0 +1,22 @@
+name: Publication Windows
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compiler et tester
+        run: |
+          cargo test --locked
+          cargo build --release --locked
+          .\target\release\vex.exe check .\examples\task_manager.vx
+          .\target\release\vex.exe check .\video_tutoriel\demo_video.vx
+      - name: Publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: gh release create "${{ github.ref_name }}" target/release/vex.exe --generate-notes
