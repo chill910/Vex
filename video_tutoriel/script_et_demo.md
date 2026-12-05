@@ -51,3 +51,9 @@ cargo build --release
 ```
 
 **Voix off :** « Cet exemple utilise des actions spécialisées pour manipuler une liste et la sauvegarder dans taskflow.txt. Il ne représente pas encore un langage général avec fonctions et listes dynamiques. »
+
+## Démonstration du compteur
+
+**Plan :** compiler et lancer `examples/compteur.vx`. Cliquer plusieurs fois sur Ajouter, puis sur Remettre.
+
+**Voix off :** « Une variable numérique garde sa valeur entre les clics. Le compilateur vérifie aussi les types des affectations et expressions. Les fonctions et les boucles ne sont pas encore implémentées. »

@@ -6,7 +6,7 @@ Vex est un prototype de langage à indentation. Son compilateur Rust, sans dépe
 
 ## Prérequis et construction
 
-Sur Windows, installez Rust et un compilateur C Windows : TCC, Zig, GCC/MinGW ou MSVC. Pour MSVC, utilisez une console développeur. Depuis le dépôt :
+Pour contribuer et construire le compilateur depuis les sources, installez Rust. Un utilisateur disposant déjà de `vex.exe` n’a pas besoin de Rust : sous Windows, `vex build fichier.vx` recherche un compilateur C, puis, si nécessaire, tente automatiquement de télécharger et d’installer TCC. Cette installation nécessite PowerShell, un accès réseau et une archive disponible. Pour MSVC, utilisez une console développeur. Depuis le dépôt :
 
 ```powershell
 cargo test
@@ -18,7 +18,7 @@ cargo build --release
 
 `vex check fichier.vx` vérifie la syntaxe et les références aux contrôles, sans appeler de compilateur C. `vex build fichier.vx` produit un exécutable à côté de la source, supprime son fichier C temporaire et affiche sa taille. `vex run fichier.vx` construit un exécutable temporaire, attend sa fermeture puis le supprime. `vex version` indique la version du prototype.
 
-La compilation graphique utilise le sous-système Windows. GCC et Zig utilisent `-Os -s -Wl,--subsystem,windows`, MSVC ses options équivalentes, et TCC `-mwindows` : TCC ne prend pas en charge les mêmes options d'optimisation que GCC. Le compilateur cherche TCC dans `%LOCALAPPDATA%\Vex\tcc\tcc.exe`, puis les outils dans le PATH. Les erreurs des outils sont affichées.
+La compilation graphique utilise le sous-système Windows. GCC et Zig utilisent `-Os -s -Wl,--subsystem,windows`, MSVC ses options équivalentes, et TCC `-mwindows` : TCC ne prend pas en charge les mêmes options d'optimisation que GCC. Le compilateur cherche TCC dans `%LOCALAPPDATA%\Vex\tcc\tcc.exe`, puis les outils dans le PATH. Si aucun n’est trouvé, il extrait son script d’installation intégré dans un fichier temporaire, appelle PowerShell et le supprime ensuite. Les erreurs des outils et de l’installation sont affichées.
 
 ## Scripts PowerShell
 
@@ -50,6 +50,24 @@ window "My App" size 400x200 light
 
 Une fenêtre unique est acceptée ; les contrôles partagent la même indentation en espaces. `text`, `input`, `button`, `checkbox`, `dropdown`, `list` et `status` créent des contrôles. Les actions d'un bouton, de `on start`, de `on close` et de `every N seconds` sont indentées sous leur déclaration. Les actions disponibles sont `popup`, `clear input nom`, `set text of status to "message"` et `close` (interdit dans `on close`). Les chaînes de popup et de statut peuvent interpoler des champs `input` avec `{nom}`. Les échappements sont `\n`, `\t`, `\"` et `\\` ; `#` introduit un commentaire.
 
+## Variables et expressions
+
+Une déclaration `set` au niveau de la fenêtre crée une variable globale à l'application ; elle est initialisée dans l'ordre des déclarations, avant le démarrage. Une affectation `set` dans un bouton ou un événement modifie cette variable. Le type est fixé par son expression initiale : nombre à virgule flottante, texte ou booléen (`true`/`false`). Un nom ne peut pas être partagé avec un contrôle. L'analyse vérifie les types et rejette les références inconnues.
+
+```vex
+window "Compteur" size 400x200 light
+    set count = 0
+    set enabled = true
+    button "Incrementer" at 20, 20
+        set count = count + 1
+        set enabled = count < 10 and true
+        popup "Compteur" "Valeur : {count}"
+```
+
+Les expressions numériques acceptent `+`, `-`, `*`, `/`, les parenthèses et les comparaisons `<`, `<=`, `>`, `>=`, `==`, `!=`. Les booléens acceptent `and`, `or`, `not`, `==`, `!=`. Les textes acceptent `==` et `!=`, mais pas la concaténation. La division utilise le comportement de l'arithmétique flottante C ; aucune exception Vex n'est prévue. Une variable texte est limitée à 4095 octets et les champs interpolés sont limités à 2047 octets. Les chaînes d'initialisation ne sont pas interpolées ; l'interpolation est disponible dans les actions `popup` et `set text of status`. Consultez `examples/compteur.vx`.
+
+## Gestionnaire de tâches simplifié
+
 L'exemple `examples/task_manager.vx` utilise également ces actions spécialisées :
 
 ```vex
@@ -68,4 +86,4 @@ La barre d'état suit la largeur de la fenêtre. `dark` colore son fond et les l
 
 ## Limites importantes
 
-Les enregistrements, listes de données générales, variables, fonctions, conditions générales, boucles, événements de sélection et de double-clic, opérations de fichiers générales, JSON, processus et boîtes de dialogue de fichiers ne sont **pas implémentés**. Les actions de liste ci-dessus sont spécialisées et ne remplacent pas ces fonctionnalités. Les instructions inconnues sont rejetées. Le gestionnaire de tâches est une démonstration limitée, et non l'application complète initialement demandée. Ce prototype n'est pas une version 1.0 prête pour la production.
+Les enregistrements, listes de données générales, fonctions, conditions générales, boucles, événements de sélection et de double-clic, opérations de fichiers générales, JSON, processus et boîtes de dialogue de fichiers ne sont **pas implémentés**. Les actions de liste ci-dessus sont spécialisées et ne remplacent pas ces fonctionnalités. Les instructions inconnues sont rejetées. Le gestionnaire de tâches est une démonstration limitée, et non l'application complète initialement demandée. Ce prototype n'est pas une version 1.0 prête pour la production.

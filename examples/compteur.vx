@@ -1,0 +1,13 @@
+window "Compteur" size 420x220 light
+    set count = 0
+    set enabled = true
+    set label = "Valeur"
+    text "Cliquez pour augmenter le compteur." at 20, 20
+    button "Ajouter" at 20, 60
+        set count = count + 1
+        set enabled = count < 10 and true
+        set text of status to "{label} : {count}, actif : {enabled}"
+    button "Remettre" at 150, 60
+        set count = 0
+        set text of status to "{label} : {count}"
+    status "Pret" at bottom

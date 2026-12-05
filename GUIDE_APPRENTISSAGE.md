@@ -37,4 +37,10 @@ Le fichier `examples/controles.vx` montre `checkbox`, `dropdown`, `list` et `sta
 
 `examples/task_manager.vx` montre une application simple. Saisissez une tâche, choisissez une priorité et cliquez sur Ajouter. Sélectionnez une ligne puis cliquez sur Supprimer : une confirmation apparaît. Sauvegarder écrit `taskflow.txt` dans le répertoire courant, Recharger lit ce fichier, et le démarrage le recharge s'il existe. Lorsque la case est cochée, les boutons Ajouter et Supprimer déclenchent aussi une sauvegarde. Le fichier est écrasé directement ; sauvegardez-le séparément si son contenu est important.
 
-Les instructions spécialisées `add input ... with dropdown ... to list ...`, `remove selected from list ... confirmed`, `save list ... to ...` et `load list ... from ...` manipulent les contrôles de cet exemple. Elles ne sont pas des listes ou des opérations de fichiers générales. Les variables, fonctions, boucles, conditions générales et enregistrements restent indisponibles.
+Les instructions spécialisées `add input ... with dropdown ... to list ...`, `remove selected from list ... confirmed`, `save list ... to ...` et `load list ... from ...` manipulent les contrôles de cet exemple. Elles ne sont pas des listes ou des opérations de fichiers générales. Les fonctions, boucles, conditions générales et enregistrements restent indisponibles.
+
+## 7. Variables et expressions
+
+Une déclaration à l'indentation de la fenêtre, par exemple `set count = 0`, crée une variable globale. Dans un bouton, `set count = count + 1` la modifie. Le type est déterminé à la déclaration : nombre, texte ou booléen. Les opérateurs arithmétiques et logiques sont décrits dans le README ; les variables peuvent être interpolées dans une action `popup` ou de statut. Ouvrez `examples/compteur.vx`, compilez-le, puis cliquez sur Ajouter : la valeur est conservée entre les clics.
+
+**Exercice corrigé :** modifier `set count = count + 1` en `set count = count + 2`. Chaque clic augmente alors le nombre de deux. Une affectation de texte à `count` est refusée car son type est numérique.
