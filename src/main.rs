@@ -87,7 +87,7 @@ fn cstr(s: &str) -> String {
     out.push('"'); out
 }
 #[derive(Debug)]
-enum Action { Assign(String,Vec<String>), Popup(String, String), Clear(String), Status(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
+enum Action { WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Status(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
 #[derive(Debug)]
 enum Control {
     Variable(String,Vec<String>),
@@ -103,6 +103,55 @@ fn actions(control: &Control) -> Option<&Vec<Action>> {
 }
 fn actions_mut(control: &mut Control) -> Option<&mut Vec<Action>> {
     match control { Control::Button(_,_,_,a) | Control::Start(a) | Control::Timer(_,a) | Control::Close(a) => Some(a), _ => None }
+}
+fn nested_actions(lines: &[Line], index: &mut usize, parent: &Line) -> Result<Vec<Action>, String> {
+    let next = lines.get(*index).ok_or_else(|| err(parent,"bloc indenté attendu"))?;
+    if next.indent <= parent.indent { return Err(err(parent,"bloc indenté attendu")); }
+    parse_action_block(lines,index,next.indent)
+}
+fn parse_action_block(lines: &[Line], index: &mut usize, indent: usize) -> Result<Vec<Action>, String> {
+    let mut result = Vec::new();
+    while *index < lines.len() {
+        let line = &lines[*index];
+        if line.indent < indent { break; }
+        if line.indent > indent { return Err(err(line,"indentation inattendue")); }
+        let w = &line.words;
+        *index += 1;
+        let action = match w[0].as_str() {
+            "if" if w.len() >= 2 => {
+                let mut branches = vec![(w[1..].to_vec(), nested_actions(lines,index,line)?)];
+                let mut otherwise = Vec::new();
+                while let Some(next) = lines.get(*index) {
+                    if next.indent != indent || next.words[0] != "else" { break; }
+                    let words = &next.words;
+                    *index += 1;
+                    if words.len() >= 3 && words[1] == "if" {
+                        branches.push((words[2..].to_vec(), nested_actions(lines,index,next)?));
+                    } else if words.len() == 1 {
+                        otherwise = nested_actions(lines,index,next)?;
+                        break;
+                    } else { return Err(err(next,"syntaxe else invalide")); }
+                }
+                Action::If(branches,otherwise)
+            }
+            "while" if w.len() >= 2 => Action::While(w[1..].to_vec(),nested_actions(lines,index,line)?),
+            "repeat" if w.len() >= 3 && w.last().map(String::as_str) == Some("times") => Action::Repeat(w[1..w.len()-1].to_vec(),nested_actions(lines,index,line)?),
+            "set" if w.len() >= 4 && w[2] == "=" => Action::Assign(w[1].clone(),w[3..].to_vec()),
+            "popup" if w.len()==3 => Action::Popup(literal(line,&w[1])?.into(),literal(line,&w[2])?.into()),
+            "clear" if w.len()==3 && w[1]=="input" => Action::Clear(w[2].clone()),
+            "set" if w.len()==6 && w[1]=="text" && w[2]=="of" && w[3]=="status" && w[4]=="to" => Action::Status(literal(line,&w[5])?.into()),
+            "close" if w.len()==1 => Action::Close,
+            "add" if w.len()==9 && w[1]=="input" && w[3]=="with" && w[4]=="dropdown" && w[6]=="to" && w[7]=="list" => Action::AddTask(w[2].clone(),w[5].clone(),w[8].clone()),
+            "remove" if w.len()==6 && w[1]=="selected" && w[2]=="from" && w[3]=="list" && w[5]=="confirmed" => Action::RemoveSelected(w[4].clone()),
+            "save" | "append" if w.len() >= 4 && w[1].starts_with('"') && w[2] == "with" => Action::WriteFile(w[0] == "append",literal(line,&w[1])?.to_owned(),w[3..].to_vec()),
+            "save" if w.len()==5 && w[1]=="list" && w[3]=="to" => Action::SaveList(w[2].clone(),literal(line,&w[4])?.into(),None),
+            "save" if w.len()==8 && w[1]=="list" && w[3]=="to" && w[5]=="if" && w[6]=="checked" => Action::SaveList(w[2].clone(),literal(line,&w[4])?.into(),Some(w[7].clone())),
+            "load" if w.len()==5 && w[1]=="list" && w[3]=="from" => Action::LoadList(w[2].clone(),literal(line,&w[4])?.into()),
+            _ => return Err(err(line,"action inconnue ou mal formée")),
+        };
+        result.push(action);
+    }
+    Ok(result)
 }
 fn parse(lines: &[Line]) -> Result<Program, String> {
     let first = lines.first().ok_or("fichier vide")?;
@@ -122,13 +171,13 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
     let mut has_start = false;
     let mut has_close = false;
     let mut child_indent = None;
-    let mut action_indent = None;
-    for line in &lines[1..] {
+    let mut index = 1;
+    while index < lines.len() {
+        let line = &lines[index];
         let w = &line.words;
         if line.indent == 0 { return Err(err(line, "une seule fenêtre est permise")); }
         let base = *child_indent.get_or_insert(line.indent);
         if line.indent == base {
-            action_indent = None;
             let control = match w[0].as_str() {
                 "set" if w.len() >= 4 && w[2] == "=" => {
                     ident(line,&w[1])?;
@@ -178,41 +227,56 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
                 _ => return Err(err(line,"instruction de fenêtre inconnue ou mal formée")),
             };
             program.controls.push(control);
-        } else if line.indent > base {
-            let expected = *action_indent.get_or_insert(line.indent);
-            if line.indent != expected { return Err(err(line,"indentation incohérente")); }
-            let action = match w[0].as_str() {
-                "set" if w.len() >= 4 && w[2] == "=" => Action::Assign(w[1].clone(),w[3..].to_vec()),
-                "popup" if w.len()==3 => Action::Popup(literal(line,&w[1])?.into(),literal(line,&w[2])?.into()),
-                "clear" if w.len()==3 && w[1]=="input" => Action::Clear(w[2].clone()),
-                "set" if w.len()==6 && w[1]=="text" && w[2]=="of" && w[3]=="status" && w[4]=="to" => Action::Status(literal(line,&w[5])?.into()),
-                "close" if w.len()==1 => Action::Close,
-                "add" if w.len()==9 && w[1]=="input" && w[3]=="with" && w[4]=="dropdown" && w[6]=="to" && w[7]=="list" => Action::AddTask(w[2].clone(),w[5].clone(),w[8].clone()),
-                "remove" if w.len()==6 && w[1]=="selected" && w[2]=="from" && w[3]=="list" && w[5]=="confirmed" => Action::RemoveSelected(w[4].clone()),
-                "save" if w.len()==5 && w[1]=="list" && w[3]=="to" => Action::SaveList(w[2].clone(),literal(line,&w[4])?.into(),None),
-                "save" if w.len()==8 && w[1]=="list" && w[3]=="to" && w[5]=="if" && w[6]=="checked" => Action::SaveList(w[2].clone(),literal(line,&w[4])?.into(),Some(w[7].clone())),
-                "load" if w.len()==5 && w[1]=="list" && w[3]=="from" => Action::LoadList(w[2].clone(),literal(line,&w[4])?.into()),
-                _ => return Err(err(line,"action inconnue ou mal formée")),
-            };
-            match program.controls.last_mut().and_then(actions_mut) { Some(a) => a.push(action), None => return Err(err(line,"action attendue sous un bouton ou un événement")) }
+            index += 1;
+            if let Some(next) = lines.get(index) {
+                if next.indent > base {
+                    let list = parse_action_block(lines,&mut index,next.indent)?;
+                    match program.controls.last_mut().and_then(actions_mut) {
+                        Some(actions) => *actions = list,
+                        None => return Err(err(next,"action attendue sous un bouton ou un événement")),
+                    }
+                }
+            }
         } else { return Err(err(line,"indentation incohérente")); }
     }
     for control in &program.controls {
-        if let Some(list) = actions(control) { for action in list { match action {
-            Action::Assign(name,words) => {
-                let expected = program.variables.get(name).ok_or_else(|| format!("variable inconnue : {name}"))?;
-                if expressions::parse(words,&program.variables)?.kind != *expected { return Err(format!("type incompatible pour {name}")); }
+        if let Some(list) = actions(control) {
+            validate_actions(list,&program.variables,&inputs,&checkboxes,&dropdowns,&lists,has_status,matches!(control,Control::Close(_)))?;
+        }
+    }
+    Ok(program)
+}
+fn validate_actions(list: &[Action], variables: &HashMap<String,Type>, inputs: &HashSet<String>, checkboxes: &HashSet<String>, dropdowns: &HashSet<String>, lists: &HashSet<String>, has_status: bool, in_close: bool) -> Result<(),String> {
+    for action in list { match action {
+        Action::WriteFile(_,_,content) => { if expressions::parse(content,variables)?.kind != Type::Texte { return Err("le contenu du fichier doit être un texte".into()); } },
+        Action::If(branches,otherwise) => {
+            for (condition,body) in branches {
+                if expressions::parse(condition,variables)?.kind != Type::Booleen { return Err("condition if non booléenne".into()); }
+                validate_actions(body,variables,inputs,checkboxes,dropdowns,lists,has_status,in_close)?;
             }
-            Action::Popup(title,msg) => { let allowed = inputs.iter().cloned().chain(program.variables.keys().cloned()).collect(); interpolation(title,&allowed)?; interpolation(msg,&allowed)?; },
-            Action::Status(msg) => { if !has_status { return Err("barre d'état non déclarée".into()); } let allowed = inputs.iter().cloned().chain(program.variables.keys().cloned()).collect(); interpolation(msg,&allowed)?; },
+            validate_actions(otherwise,variables,inputs,checkboxes,dropdowns,lists,has_status,in_close)?;
+        }
+        Action::While(condition,body) => {
+            if expressions::parse(condition,variables)?.kind != Type::Booleen { return Err("condition while non booléenne".into()); }
+            validate_actions(body,variables,inputs,checkboxes,dropdowns,lists,has_status,in_close)?;
+        }
+        Action::Repeat(count,body) => {
+            if expressions::parse(count,variables)?.kind != Type::Nombre { return Err("nombre de répétitions non numérique".into()); }
+            validate_actions(body,variables,inputs,checkboxes,dropdowns,lists,has_status,in_close)?;
+        }
+            Action::Assign(name,words) => {
+                let expected = variables.get(name).ok_or_else(|| format!("variable inconnue : {name}"))?;
+                if expressions::parse(words,variables)?.kind != *expected { return Err(format!("type incompatible pour {name}")); }
+            }
+            Action::Popup(title,msg) => { let allowed = inputs.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(title,&allowed)?; interpolation(msg,&allowed)?; },
+            Action::Status(msg) => { if !has_status { return Err("barre d'état non déclarée".into()); } let allowed = inputs.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(msg,&allowed)?; },
             Action::Clear(name) => if !inputs.contains(name) { return Err(format!("champ inconnu : {name}")); },
-            Action::Close => if matches!(control, Control::Close(_)) { return Err("close ne peut pas être utilisé dans on close".into()); },
+            Action::Close => if in_close { return Err("close ne peut pas être utilisé dans on close".into()); },
             Action::AddTask(input,dropdown,list) => { if !inputs.contains(input) || !dropdowns.contains(dropdown) || !lists.contains(list) { return Err("add : contrôle inconnu ou de type incorrect".into()); } },
             Action::RemoveSelected(list) | Action::LoadList(list,_) => if !lists.contains(list) { return Err(format!("liste inconnue : {list}")); },
             Action::SaveList(list,_,checkbox) => { if !lists.contains(list) { return Err(format!("liste inconnue : {list}")); } if let Some(name) = checkbox { if !checkboxes.contains(name) { return Err(format!("case inconnue : {name}")); } } },
-        } } }
-    }
-    Ok(program)
+    } }
+    Ok(())
 }
 fn interpolation(s: &str, inputs: &HashSet<String>) -> Result<Vec<(bool,String)>, String> {
     let mut result = Vec::new(); let mut rest = s;
@@ -255,6 +319,26 @@ fn interpolation_append(c: &mut String, target: &str, source: &str, inputs: &Has
 }
 fn emit_actions(c: &mut String, list: &[Action], inputs: &HashSet<String>, variables: &HashMap<String,Type>) -> Result<(), String> {
     for action in list { match action {
+        Action::WriteFile(append,path,content) => c.push_str(&format!("vex_write_file({}, {}, {});\n",cstr(path),expressions::parse(content,variables)?.c,if *append {1} else {0})),
+        Action::If(branches,otherwise) => {
+            for (index,(condition,body)) in branches.iter().enumerate() {
+                let expr = expressions::parse(condition,variables)?;
+                c.push_str(&format!("{} ({}) {{\n",if index == 0 {"if"} else {"else if"},expr.c));
+                emit_actions(c,body,inputs,variables)?;
+                c.push_str("}\n");
+            }
+            if !otherwise.is_empty() { c.push_str("else {\n"); emit_actions(c,otherwise,inputs,variables)?; c.push_str("}\n"); }
+        }
+        Action::While(condition,body) => {
+            c.push_str(&format!("while ({}) {{\n",expressions::parse(condition,variables)?.c));
+            emit_actions(c,body,inputs,variables)?;
+            c.push_str("}\n");
+        }
+        Action::Repeat(count,body) => {
+            c.push_str(&format!("{{ double vex_count = {}; int vex_i; if (vex_count > 2147483647.0) vex_count = 2147483647.0; for (vex_i = 0; (double)vex_i + 1.0 <= vex_count; ++vex_i) {{\n",expressions::parse(count,variables)?.c));
+            emit_actions(c,body,inputs,variables)?;
+            c.push_str("} }\n");
+        }
         Action::Assign(name,words) => emit_assignment(c,name,words,variables)?,
         Action::Popup(title,msg) => {
             c.push_str("{ char title[4096] = {0}, message[4096] = {0}, value[2048];\n");
@@ -298,11 +382,27 @@ fn generate(p: &Program) -> Result<String, String> {
         Control::Input(n,_,_,_,_) | Control::Checkbox(n,_,_,_,_) | Control::Dropdown(n,_,_,_,_) | Control::List(n,_,_,_,_) => Some(n.as_str()), _ => None
     }).collect(); handles.sort();
     for n in handles { c.push_str(&format!("static HWND field_{};\n",n)); }
-    let mut used_add = false; let mut used_remove = false; let mut used_save = false; let mut used_load = false;
-    for control in &p.controls { if let Some(list) = actions(control) { for action in list { match action {
-        Action::AddTask(..) => used_add = true, Action::RemoveSelected(..) => used_remove = true,
-        Action::SaveList(..) => used_save = true, Action::LoadList(..) => used_load = true, _ => ()
-    } } } }
+    let mut used_add = false; let mut used_remove = false; let mut used_save = false; let mut used_load = false; let mut used_write = false;
+    fn find_used(list: &[Action], add: &mut bool, remove: &mut bool, save: &mut bool, load: &mut bool, write: &mut bool) {
+        for action in list { match action {
+            Action::AddTask(..) => *add = true, Action::RemoveSelected(..) => *remove = true,
+            Action::SaveList(..) => *save = true, Action::LoadList(..) => *load = true, Action::WriteFile(..) => *write = true,
+            Action::If(branches,otherwise) => { for (_,body) in branches { find_used(body,add,remove,save,load,write); } find_used(otherwise,add,remove,save,load,write); }
+            Action::While(_,body) | Action::Repeat(_,body) => find_used(body,add,remove,save,load,write),
+            _ => ()
+        } }
+    }
+    for control in &p.controls { if let Some(list) = actions(control) { find_used(list,&mut used_add,&mut used_remove,&mut used_save,&mut used_load,&mut used_write); } }
+    if used_write { c.push_str(r#"
+static void vex_write_file(const char *path, const char *text, int append) {
+    FILE *file = fopen(path, append ? "ab" : "wb");
+    int failed;
+    if (!file) { MessageBoxA(main_window, "Impossible d'ouvrir le fichier.", "Vex", MB_OK | MB_ICONERROR); return; }
+    failed = fputs(text, file) == EOF;
+    if (fclose(file) != 0) failed = 1;
+    if (failed) MessageBoxA(main_window, "Impossible d'ecrire le fichier.", "Vex", MB_OK | MB_ICONERROR);
+}
+"#); }
     if used_add { c.push_str(r#"
 static void vex_add_task(HWND input, HWND combo, HWND list) {
     char title[2048], priority[1024], item[3072];
@@ -515,6 +615,36 @@ mod tests {
         let source = [line(0,"window \"X\" size 400x200 light"), line(4,"set count = 0"), line(4,"button \"X\" at 1, 2"), line(8,"set count = true")];
         assert!(parse(&source).is_err());
         assert!(parse(&[line(0,"window \"X\" size 400x200 light"),line(4,"set true = 1")]).is_err());
+    }
+    #[test] fn conditions_et_boucles_imbriquees() {
+        let mut lines = Vec::new();
+        read_lines(Path::new("examples/conditions.vx"), &mut Vec::new(), &mut HashSet::new(), &mut lines).unwrap();
+        let code = generate(&parse(&lines).unwrap()).unwrap();
+        for pattern in ["for (vex_i = 0;", "if ((var_count <", "else if ((var_count ==", "while ((var_count <", "else {"] { assert!(code.contains(pattern), "{pattern}"); }
+    }
+    #[test] fn erreurs_de_bloc_et_de_type() {
+        let base = [line(0,"window \"X\" size 400x200 light"),line(4,"set count = 0"),line(4,"button \"X\" at 1, 2")];
+        let mut bad = base.to_vec(); bad.extend([line(8,"if count"),line(12,"set count = 1")]); assert!(parse(&bad).is_err());
+        let mut bad = base.to_vec(); bad.extend([line(8,"repeat true times"),line(12,"set count = 1")]); assert!(parse(&bad).is_err());
+        let mut bad = base.to_vec(); bad.push(line(8,"if true")); assert!(parse(&bad).is_err());
+        let mut bad = base.to_vec(); bad.push(line(8,"else")); assert!(parse(&bad).is_err());
+        let mut bad = base.to_vec(); bad.extend([line(8,"if true"),line(12,"set count = 1"),line(10,"set count = 2")]); assert!(parse(&bad).is_err());
+    }
+    #[test] fn actions_imbriquees_controles() {
+        let source = [line(0,"window \"X\" size 400x200 light"),line(4,"list taches at 1, 1 size 100x100"),line(4,"on start"),line(8,"if true"),line(12,"load list taches from \"x.txt\"")];
+        let code = generate(&parse(&source).unwrap()).unwrap();
+        assert!(code.contains("static void vex_load_list"));
+        let source = [line(0,"window \"X\" size 400x200 light"),line(4,"on close"),line(8,"if true"),line(12,"close")];
+        assert!(parse(&source).is_err());
+    }
+    #[test] fn ecriture_fichiers() {
+        let source = [line(0,"window \"X\" size 400x200 light"),line(4,"set data = \"Bonjour\""),line(4,"on start"),line(8,"if true"),line(12,"save \"a.txt\" with data"),line(12,"append \"a.txt\" with \" !\"")];
+        let code = generate(&parse(&source).unwrap()).unwrap();
+        assert!(code.contains("static void vex_write_file"));
+        assert!(code.contains("vex_write_file(\"a.txt\", var_data, 0)"));
+        assert!(code.contains("vex_write_file(\"a.txt\", \" !\", 1)"));
+        let invalid = [line(0,"window \"X\" size 400x200 light"),line(4,"on start"),line(8,"save \"a.txt\" with 1")];
+        assert!(parse(&invalid).is_err());
     }
     #[test] fn echappement_c() { assert_eq!(cstr("é\""), "\"\\303\\251\\\"\""); }
 }

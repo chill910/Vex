@@ -37,10 +37,18 @@ Le fichier `examples/controles.vx` montre `checkbox`, `dropdown`, `list` et `sta
 
 `examples/task_manager.vx` montre une application simple. Saisissez une tâche, choisissez une priorité et cliquez sur Ajouter. Sélectionnez une ligne puis cliquez sur Supprimer : une confirmation apparaît. Sauvegarder écrit `taskflow.txt` dans le répertoire courant, Recharger lit ce fichier, et le démarrage le recharge s'il existe. Lorsque la case est cochée, les boutons Ajouter et Supprimer déclenchent aussi une sauvegarde. Le fichier est écrasé directement ; sauvegardez-le séparément si son contenu est important.
 
-Les instructions spécialisées `add input ... with dropdown ... to list ...`, `remove selected from list ... confirmed`, `save list ... to ...` et `load list ... from ...` manipulent les contrôles de cet exemple. Elles ne sont pas des listes ou des opérations de fichiers générales. Les fonctions, boucles, conditions générales et enregistrements restent indisponibles.
+Les instructions spécialisées `add input ... with dropdown ... to list ...`, `remove selected from list ... confirmed`, `save list ... to ...` et `load list ... from ...` manipulent les contrôles de cet exemple. Elles ne sont pas des listes ou des opérations de fichiers générales. Les fonctions, la boucle `for` et les enregistrements restent indisponibles.
 
 ## 7. Variables et expressions
 
 Une déclaration à l'indentation de la fenêtre, par exemple `set count = 0`, crée une variable globale. Dans un bouton, `set count = count + 1` la modifie. Le type est déterminé à la déclaration : nombre, texte ou booléen. Les opérateurs arithmétiques et logiques sont décrits dans le README ; les variables peuvent être interpolées dans une action `popup` ou de statut. Ouvrez `examples/compteur.vx`, compilez-le, puis cliquez sur Ajouter : la valeur est conservée entre les clics.
 
 **Exercice corrigé :** modifier `set count = count + 1` en `set count = count + 2`. Chaque clic augmente alors le nombre de deux. Une affectation de texte à `count` est refusée car son type est numérique.
+
+## 8. Conditions, répétitions et fichiers texte
+
+Ouvrez `examples/conditions.vx` et observez les blocs indentés. `if` exécute son bloc lorsque sa condition est vraie ; les blocs `else if` puis `else` sont facultatifs. `while` répète son bloc tant que sa condition reste vraie. `repeat 3 times` exécute son bloc trois fois. Évitez les boucles trop longues dans une interface : elles empêchent Windows de traiter les messages.
+
+Pour écrire une variable texte, utilisez `save "message.txt" with message` ; pour ajouter du texte, utilisez `append "message.txt" with " suite"`. Le fichier est situé dans le répertoire courant. Les actions n'ajoutent pas de saut de ligne automatiquement et l'écriture n'est pas atomique. La lecture générale n'est pas encore prise en charge.
+
+**Exercice corrigé :** dans `examples/conditions.vx`, remplacez `repeat 3 times` par `repeat 2 times`. Le compteur augmente alors de deux à chaque clic, jusqu'à la remise à zéro prévue par l'exemple.

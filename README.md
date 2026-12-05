@@ -66,6 +66,24 @@ window "Compteur" size 400x200 light
 
 Les expressions numériques acceptent `+`, `-`, `*`, `/`, les parenthèses et les comparaisons `<`, `<=`, `>`, `>=`, `==`, `!=`. Les booléens acceptent `and`, `or`, `not`, `==`, `!=`. Les textes acceptent `==` et `!=`, mais pas la concaténation. La division utilise le comportement de l'arithmétique flottante C ; aucune exception Vex n'est prévue. Une variable texte est limitée à 4095 octets et les champs interpolés sont limités à 2047 octets. Les chaînes d'initialisation ne sont pas interpolées ; l'interpolation est disponible dans les actions `popup` et `set text of status`. Consultez `examples/compteur.vx`.
 
+## Conditions, boucles et écriture
+
+Dans un bouton ou un événement, `if`, `else if`, `else`, `while` et `repeat` acceptent des actions indentées, y compris d'autres blocs. Les conditions doivent être booléennes. `repeat` évalue son expression numérique une fois, ignore sa partie fractionnaire, exécute zéro fois pour une valeur négative ou non numérique, et limite le nombre d'itérations à 2 147 483 647. Comme les actions s'exécutent sur le thread de l'interface, une boucle longue ou infinie bloque la fenêtre.
+
+```vex
+window "Exemple" size 400x200 light
+    set count = 0
+    button "Calculer" at 20, 20
+        repeat 3 times
+            set count = count + 1
+        if count >= 3
+            popup "Resultat" "Compteur : {count}"
+        else
+            popup "Resultat" "Pas encore"
+```
+
+Les actions `save "fichier.txt" with texte` et `append "fichier.txt" with texte` écrivent une expression de type texte, respectivement en écrasant le fichier ou en ajoutant à la fin. Aucun saut de ligne n'est ajouté automatiquement ; les chemins relatifs sont résolus depuis le répertoire courant. Les erreurs d'ouverture ou d'écriture sont signalées par une boîte de dialogue. L'écriture directe n'est pas atomique et peut tronquer un fichier en cas d'erreur. La lecture générale reste indisponible.
+
 ## Gestionnaire de tâches simplifié
 
 L'exemple `examples/task_manager.vx` utilise également ces actions spécialisées :
@@ -86,4 +104,4 @@ La barre d'état suit la largeur de la fenêtre. `dark` colore son fond et les l
 
 ## Limites importantes
 
-Les enregistrements, listes de données générales, fonctions, conditions générales, boucles, événements de sélection et de double-clic, opérations de fichiers générales, JSON, processus et boîtes de dialogue de fichiers ne sont **pas implémentés**. Les actions de liste ci-dessus sont spécialisées et ne remplacent pas ces fonctionnalités. Les instructions inconnues sont rejetées. Le gestionnaire de tâches est une démonstration limitée, et non l'application complète initialement demandée. Ce prototype n'est pas une version 1.0 prête pour la production.
+Les enregistrements, listes de données générales, fonctions, boucle `for`, événements de sélection et de double-clic, opérations de fichiers générales, JSON, processus et boîtes de dialogue de fichiers ne sont **pas implémentés**. Les actions de liste ci-dessus sont spécialisées et ne remplacent pas ces fonctionnalités. Les instructions inconnues sont rejetées. Le gestionnaire de tâches est une démonstration limitée, et non l'application complète initialement demandée. Ce prototype n'est pas une version 1.0 prête pour la production.

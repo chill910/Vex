@@ -56,4 +56,4 @@ cargo build --release
 
 **Plan :** compiler et lancer `examples/compteur.vx`. Cliquer plusieurs fois sur Ajouter, puis sur Remettre.
 
-**Voix off :** « Une variable numérique garde sa valeur entre les clics. Le compilateur vérifie aussi les types des affectations et expressions. Les fonctions et les boucles ne sont pas encore implémentées. »
+**Voix off :** « Une variable numérique garde sa valeur entre les clics. Le compilateur vérifie aussi les types des affectations et expressions. Les conditions et les boucles while et repeat sont prises en charge ; les fonctions et la boucle for ne le sont pas encore. »

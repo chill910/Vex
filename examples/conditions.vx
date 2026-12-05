@@ -1,0 +1,15 @@
+window "Conditions" size 420x220 light
+    set count = 0
+    button "Compter" at 20, 20
+        repeat 3 times
+            set count = count + 1
+        if count < 6
+            set text of status to "Compteur : {count}"
+        else if count == 6
+            set text of status to "Six atteint"
+        else
+            set count = 0
+            while count < 2
+                set count = count + 1
+            set text of status to "Compteur remis a {count}"
+    status "Pret" at bottom

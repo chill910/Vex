@@ -15,6 +15,7 @@ jobs:
           cargo build --release --locked
           .\target\release\vex.exe check .\examples\task_manager.vx
           .\target\release\vex.exe check .\examples\compteur.vx
+          .\target\release\vex.exe check .\examples\conditions.vx
           .\target\release\vex.exe check .\video_tutoriel\demo_video.vx
       - name: Publier
         env:
