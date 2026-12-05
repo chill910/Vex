@@ -52,3 +52,16 @@ Ouvrez `examples/conditions.vx` et observez les blocs indentés. `if` exécute s
 Pour écrire une variable texte, utilisez `save "message.txt" with message` ; pour ajouter du texte, utilisez `append "message.txt" with " suite"`. Le fichier est situé dans le répertoire courant. Les actions n'ajoutent pas de saut de ligne automatiquement et l'écriture n'est pas atomique. La lecture générale n'est pas encore prise en charge.
 
 **Exercice corrigé :** dans `examples/conditions.vx`, remplacez `repeat 3 times` par `repeat 2 times`. Le compteur augmente alors de deux à chaque clic, jusqu'à la remise à zéro prévue par l'exemple.
+
+## 9. Notes, dialogues et lancement avec PowerShell
+
+Compilez `examples/notes.vx`, puis lancez `./examples/notes.exe`. Le bouton Ouvrir utilise un dialogue natif pour charger un texte dans la zone multiligne ; Enregistrer ouvre un dialogue de sauvegarde. Une modification actualise la barre d'état grâce à `on change notes`. Ce petit éditeur ne détecte pas les modifications non enregistrées avant de fermer ou de charger un autre fichier. Il utilise la page de codes ANSI Windows et accepte au plus 1 Mio ; conservez une copie de vos données importantes.
+
+Pour un chemin calculé dans PowerShell, construisez-le avec `Join-Path` et utilisez l'opérateur d'appel :
+
+```powershell
+$exe = Join-Path $env:TEMP 'vex_test\task_manager.exe'
+& $exe
+```
+
+La commande seule `$env:TEMP\vex_test\task_manager.exe` n'est pas une invocation valide. Voir le README pour créer le dossier et compiler l'exemple dans ce chemin.

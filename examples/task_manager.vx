@@ -23,3 +23,8 @@ window "TaskFlow" size 720x480 light
     status "Pret" at bottom
     on start
         load list task_list from "taskflow.txt"
+    on select task_list
+        set text of status to "Tache selectionnee : double-cliquez pour supprimer"
+    on double_click task_list
+        remove selected from list task_list confirmed
+        save list task_list to "taskflow.txt" if checked auto_save

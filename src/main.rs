@@ -87,22 +87,22 @@ fn cstr(s: &str) -> String {
     out.push('"'); out
 }
 #[derive(Debug)]
-enum Action { WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Status(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
+enum Action { EditFile(bool,String,Option<String>), WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Status(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
 #[derive(Debug)]
 enum Control {
     Variable(String,Vec<String>),
-    Text(String,u32,u32), Input(String,String,u32,u32,u32),
+    Text(String,u32,u32), Input(String,String,u32,u32,u32), Textarea(String,u32,u32,u32,u32),
     Button(String,u32,u32,Vec<Action>), Checkbox(String,String,u32,u32,bool),
     Dropdown(String,Vec<String>,u32,u32,u32), List(String,u32,u32,u32,u32), Status(String),
-    Start(Vec<Action>), Timer(u32,Vec<Action>), Close(Vec<Action>),
+    Start(Vec<Action>), Timer(u32,Vec<Action>), Close(Vec<Action>), Event(String,String,Vec<Action>),
 }
 #[derive(Debug)]
 struct Program { title: String, width: u32, height: u32, dark: bool, controls: Vec<Control>, variables: HashMap<String,Type> }
 fn actions(control: &Control) -> Option<&Vec<Action>> {
-    match control { Control::Button(_,_,_,a) | Control::Start(a) | Control::Timer(_,a) | Control::Close(a) => Some(a), _ => None }
+    match control { Control::Button(_,_,_,a) | Control::Start(a) | Control::Timer(_,a) | Control::Close(a) | Control::Event(_,_,a) => Some(a), _ => None }
 }
 fn actions_mut(control: &mut Control) -> Option<&mut Vec<Action>> {
-    match control { Control::Button(_,_,_,a) | Control::Start(a) | Control::Timer(_,a) | Control::Close(a) => Some(a), _ => None }
+    match control { Control::Button(_,_,_,a) | Control::Start(a) | Control::Timer(_,a) | Control::Close(a) | Control::Event(_,_,a) => Some(a), _ => None }
 }
 fn nested_actions(lines: &[Line], index: &mut usize, parent: &Line) -> Result<Vec<Action>, String> {
     let next = lines.get(*index).ok_or_else(|| err(parent,"bloc indenté attendu"))?;
@@ -143,6 +143,8 @@ fn parse_action_block(lines: &[Line], index: &mut usize, indent: usize) -> Resul
             "close" if w.len()==1 => Action::Close,
             "add" if w.len()==9 && w[1]=="input" && w[3]=="with" && w[4]=="dropdown" && w[6]=="to" && w[7]=="list" => Action::AddTask(w[2].clone(),w[5].clone(),w[8].clone()),
             "remove" if w.len()==6 && w[1]=="selected" && w[2]=="from" && w[3]=="list" && w[5]=="confirmed" => Action::RemoveSelected(w[4].clone()),
+            "load" if w.len()==5 && w[1]=="input" && w[3]=="from" => Action::EditFile(false,w[2].clone(),if w[4]=="dialog" { None } else { Some(literal(line,&w[4])?.to_owned()) }),
+            "save" if w.len()==5 && w[1]=="input" && w[3]=="to" => Action::EditFile(true,w[2].clone(),if w[4]=="dialog" { None } else { Some(literal(line,&w[4])?.to_owned()) }),
             "save" | "append" if w.len() >= 4 && w[1].starts_with('"') && w[2] == "with" => Action::WriteFile(w[0] == "append",literal(line,&w[1])?.to_owned(),w[3..].to_vec()),
             "save" if w.len()==5 && w[1]=="list" && w[3]=="to" => Action::SaveList(w[2].clone(),literal(line,&w[4])?.into(),None),
             "save" if w.len()==8 && w[1]=="list" && w[3]=="to" && w[5]=="if" && w[6]=="checked" => Action::SaveList(w[2].clone(),literal(line,&w[4])?.into(),Some(w[7].clone())),
@@ -186,12 +188,19 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
                     program.variables.insert(w[1].clone(),expr.kind);
                     Control::Variable(w[1].clone(),w[3..].to_vec())
                 }
-                "text" if w.len() == 6 && w[2] == "at" && w[4] == "," => Control::Text(literal(line,&w[1])?.into(),number(line,&w[3])?,number(line,&w[5])?),
+                "text" | "label" if w.len() == 6 && w[2] == "at" && w[4] == "," => Control::Text(literal(line,&w[1])?.into(),number(line,&w[3])?,number(line,&w[5])?),
                 "input" if w.len() == 9 && w[3] == "at" && w[5] == "," && w[7] == "width" => {
                     ident(line,&w[1])?;
                     if !names.insert(w[1].clone()) { return Err(err(line,"nom de contrôle déjà déclaré")); }
                     inputs.insert(w[1].clone());
                     Control::Input(w[1].clone(),literal(line,&w[2])?.into(),number(line,&w[4])?,number(line,&w[6])?,number(line,&w[8])?)
+                }
+                "textarea" if w.len()==8 && w[2]=="at" && w[4]=="," && w[6]=="size" => {
+                    ident(line,&w[1])?;
+                    if !names.insert(w[1].clone()) { return Err(err(line,"nom de contrôle déjà déclaré")); }
+                    inputs.insert(w[1].clone());
+                    let (width,height)=w[7].split_once('x').ok_or_else(||err(line,"taille de textarea invalide"))?;
+                    Control::Textarea(w[1].clone(),number(line,&w[3])?,number(line,&w[5])?,number(line,width)?,number(line,height)?)
                 }
                 "button" if w.len() == 6 && w[2] == "at" && w[4] == "," => Control::Button(literal(line,&w[1])?.into(),number(line,&w[3])?,number(line,&w[5])?,Vec::new()),
                 "checkbox" if (w.len() == 7 || w.len() == 8 && w[7] == "checked") && w[3] == "at" && w[5] == "," => {
@@ -221,6 +230,7 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
                     if has_status { return Err(err(line,"une seule barre d'état est permise")); } has_status=true;
                     Control::Status(literal(line,&w[1])?.into())
                 }
+                "on" if w.len()==3 && ["change","select","double_click"].contains(&w[1].as_str()) => Control::Event(w[1].clone(),w[2].clone(),Vec::new()),
                 "on" if w.len()==2 && w[1]=="start" => { if has_start { return Err(err(line,"on start déjà déclaré")); } has_start=true; Control::Start(Vec::new()) }
                 "on" if w.len()==2 && w[1]=="close" => { if has_close { return Err(err(line,"on close déjà déclaré")); } has_close=true; Control::Close(Vec::new()) }
                 "every" if w.len()==3 && w[2]=="seconds" => { let n=number(line,&w[1])?; if n==0 { return Err(err(line,"période nulle")); } Control::Timer(n,Vec::new()) }
@@ -239,7 +249,14 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
             }
         } else { return Err(err(line,"indentation incohérente")); }
     }
+    if program.controls.len() > 65435 { return Err("trop de contrôles".into()); }
+    let mut event_names = HashSet::new();
     for control in &program.controls {
+        if let Control::Event(kind,name,_) = control {
+            let valid = match kind.as_str() { "change" => inputs.contains(name), "select" => lists.contains(name) || dropdowns.contains(name), "double_click" => lists.contains(name), _ => false };
+            if !valid { return Err(format!("événement {kind} incompatible avec le contrôle {name}")); }
+            if !event_names.insert((kind.clone(),name.clone())) { return Err(format!("événement {kind} déjà déclaré pour {name}")); }
+        }
         if let Some(list) = actions(control) {
             validate_actions(list,&program.variables,&inputs,&checkboxes,&dropdowns,&lists,has_status,matches!(control,Control::Close(_)))?;
         }
@@ -248,6 +265,7 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
 }
 fn validate_actions(list: &[Action], variables: &HashMap<String,Type>, inputs: &HashSet<String>, checkboxes: &HashSet<String>, dropdowns: &HashSet<String>, lists: &HashSet<String>, has_status: bool, in_close: bool) -> Result<(),String> {
     for action in list { match action {
+        Action::EditFile(_,name,_) => if !inputs.contains(name) { return Err(format!("champ inconnu : {name}")); },
         Action::WriteFile(_,_,content) => { if expressions::parse(content,variables)?.kind != Type::Texte { return Err("le contenu du fichier doit être un texte".into()); } },
         Action::If(branches,otherwise) => {
             for (condition,body) in branches {
@@ -319,6 +337,7 @@ fn interpolation_append(c: &mut String, target: &str, source: &str, inputs: &Has
 }
 fn emit_actions(c: &mut String, list: &[Action], inputs: &HashSet<String>, variables: &HashMap<String,Type>) -> Result<(), String> {
     for action in list { match action {
+        Action::EditFile(save,name,path) => c.push_str(&format!("vex_edit_file(field_{name}, {}, {});\n",path.as_ref().map(|s| cstr(s)).unwrap_or_else(|| "NULL".into()),if *save {1} else {0})),
         Action::WriteFile(append,path,content) => c.push_str(&format!("vex_write_file({}, {}, {});\n",cstr(path),expressions::parse(content,variables)?.c,if *append {1} else {0})),
         Action::If(branches,otherwise) => {
             for (index,(condition,body)) in branches.iter().enumerate() {
@@ -365,9 +384,10 @@ fn emit_actions(c: &mut String, list: &[Action], inputs: &HashSet<String>, varia
     Ok(())
 }
 fn generate(p: &Program) -> Result<String, String> {
-    let inputs: HashSet<String> = p.controls.iter().filter_map(|c| if let Control::Input(n,_,_,_,_) = c {Some(n.clone())} else {None}).collect();
+    let inputs: HashSet<String> = p.controls.iter().filter_map(|c| match c { Control::Input(n,_,_,_,_) | Control::Textarea(n,_,_,_,_) => Some(n.clone()), _ => None }).collect();
     let has_status = p.controls.iter().any(|c| matches!(c, Control::Status(_)));
     let mut c = String::from("#include <windows.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\nstatic HWND main_window;\n");
+    c.push_str("#include <commdlg.h>\n");
     if has_status { c.push_str("static HWND status_window;\n"); }
     let mut vars: Vec<_> = p.variables.iter().collect(); vars.sort_by_key(|(name,_)| *name);
     for (name,kind) in vars {
@@ -379,20 +399,86 @@ fn generate(p: &Program) -> Result<String, String> {
     }
     if p.dark { c.push_str("static HBRUSH dark_brush;\n"); }
     let mut handles: Vec<&str> = p.controls.iter().filter_map(|control| match control {
-        Control::Input(n,_,_,_,_) | Control::Checkbox(n,_,_,_,_) | Control::Dropdown(n,_,_,_,_) | Control::List(n,_,_,_,_) => Some(n.as_str()), _ => None
+        Control::Input(n,_,_,_,_) | Control::Textarea(n,_,_,_,_) | Control::Checkbox(n,_,_,_,_) | Control::Dropdown(n,_,_,_,_) | Control::List(n,_,_,_,_) => Some(n.as_str()), _ => None
     }).collect(); handles.sort();
     for n in handles { c.push_str(&format!("static HWND field_{};\n",n)); }
-    let mut used_add = false; let mut used_remove = false; let mut used_save = false; let mut used_load = false; let mut used_write = false;
-    fn find_used(list: &[Action], add: &mut bool, remove: &mut bool, save: &mut bool, load: &mut bool, write: &mut bool) {
+    let mut used_add = false; let mut used_remove = false; let mut used_save = false; let mut used_load = false; let mut used_write = false; let mut used_edit = false;
+    fn find_used(list: &[Action], add: &mut bool, remove: &mut bool, save: &mut bool, load: &mut bool, write: &mut bool, edit: &mut bool) {
         for action in list { match action {
             Action::AddTask(..) => *add = true, Action::RemoveSelected(..) => *remove = true,
-            Action::SaveList(..) => *save = true, Action::LoadList(..) => *load = true, Action::WriteFile(..) => *write = true,
-            Action::If(branches,otherwise) => { for (_,body) in branches { find_used(body,add,remove,save,load,write); } find_used(otherwise,add,remove,save,load,write); }
-            Action::While(_,body) | Action::Repeat(_,body) => find_used(body,add,remove,save,load,write),
+            Action::SaveList(..) => *save = true, Action::LoadList(..) => *load = true, Action::WriteFile(..) => *write = true, Action::EditFile(..) => *edit = true,
+            Action::If(branches,otherwise) => { for (_,body) in branches { find_used(body,add,remove,save,load,write,edit); } find_used(otherwise,add,remove,save,load,write,edit); }
+            Action::While(_,body) | Action::Repeat(_,body) => find_used(body,add,remove,save,load,write,edit),
             _ => ()
         } }
     }
-    for control in &p.controls { if let Some(list) = actions(control) { find_used(list,&mut used_add,&mut used_remove,&mut used_save,&mut used_load,&mut used_write); } }
+    for control in &p.controls { if let Some(list) = actions(control) { find_used(list,&mut used_add,&mut used_remove,&mut used_save,&mut used_load,&mut used_write,&mut used_edit); } }
+    if used_edit { c.push_str(r#"
+static void vex_edit_file(HWND edit, const char *path, int save) {
+    char chosen[MAX_PATH] = {0}, full[MAX_PATH], dir[MAX_PATH], temp[MAX_PATH] = {0};
+    DWORD length, done = 0, wrote = 0;
+    HANDLE file;
+    char *text, *part;
+    LARGE_INTEGER size;
+    OPENFILENAMEA dialog;
+    if (!path) {
+        ZeroMemory(&dialog, sizeof(dialog));
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = main_window;
+        dialog.lpstrFilter = "Fichiers texte\0*.txt\0Tous les fichiers\0*.*\0\0";
+        dialog.lpstrFile = chosen;
+        dialog.nMaxFile = MAX_PATH;
+        dialog.Flags = OFN_NOCHANGEDIR | OFN_EXPLORER | (save ? OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST : OFN_FILEMUSTEXIST);
+        if (!(save ? GetSaveFileNameA(&dialog) : GetOpenFileNameA(&dialog))) {
+            if (CommDlgExtendedError()) MessageBoxA(main_window, "Impossible d'ouvrir le dialogue.", "Vex", MB_OK | MB_ICONERROR);
+            return;
+        }
+        path = chosen;
+    }
+    if (!save) {
+        file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (file == INVALID_HANDLE_VALUE) { MessageBoxA(main_window, "Impossible d'ouvrir le fichier.", "Vex", MB_OK | MB_ICONERROR); return; }
+        if (!GetFileSizeEx(file, &size) || size.QuadPart < 0 || size.QuadPart > 1048576) {
+            CloseHandle(file); MessageBoxA(main_window, "Fichier trop volumineux ou inaccessible.", "Vex", MB_OK | MB_ICONERROR); return;
+        }
+        length = (DWORD)size.QuadPart;
+        text = (char *)malloc((size_t)length + 1);
+        if (!text) { CloseHandle(file); MessageBoxA(main_window, "Memoire insuffisante.", "Vex", MB_OK | MB_ICONERROR); return; }
+        if (!ReadFile(file, text, length, &done, NULL) || done != length || memchr(text, 0, done)) {
+            free(text); CloseHandle(file); MessageBoxA(main_window, "Lecture incomplete ou fichier binaire.", "Vex", MB_OK | MB_ICONERROR); return;
+        }
+        CloseHandle(file);
+        text[length] = 0;
+        SetWindowTextA(edit, text);
+        free(text);
+        return;
+    }
+    length = (DWORD)GetWindowTextLengthA(edit);
+    if (length > 1048576) { MessageBoxA(main_window, "Texte trop volumineux.", "Vex", MB_OK | MB_ICONERROR); return; }
+    text = (char *)malloc((size_t)length + 1);
+    if (!text) { MessageBoxA(main_window, "Memoire insuffisante.", "Vex", MB_OK | MB_ICONERROR); return; }
+    GetWindowTextA(edit, text, (int)length + 1);
+    length = (DWORD)strlen(text);
+    done = GetFullPathNameA(path, MAX_PATH, full, &part);
+    if (!done || done >= MAX_PATH || !part || part == full) goto error;
+    memcpy(dir, full, (size_t)(part - full));
+    dir[part - full] = 0;
+    if (!GetTempFileNameA(dir, "vex", 0, temp)) goto error;
+    file = CreateFileA(temp, GENERIC_WRITE, 0, NULL, TRUNCATE_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) goto error;
+    if (!WriteFile(file, text, length, &wrote, NULL) || wrote != length || !FlushFileBuffers(file)) {
+        CloseHandle(file); goto error;
+    }
+    if (!CloseHandle(file)) goto error;
+    if (!MoveFileExA(temp, full, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) goto error;
+    free(text);
+    return;
+error:
+    if (temp[0]) DeleteFileA(temp);
+    free(text);
+    MessageBoxA(main_window, "Impossible de sauvegarder le fichier.", "Vex", MB_OK | MB_ICONERROR);
+}
+"#); }
     if used_write { c.push_str(r#"
 static void vex_write_file(const char *path, const char *text, int append) {
     FILE *file = fopen(path, append ? "ab" : "wb");
@@ -458,13 +544,30 @@ static void vex_load_list(HWND list, const char *path) {
     fclose(file);
 }
 "#); }
-    c.push_str("static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {\n switch(m) {\n case WM_COMMAND:\n switch(LOWORD(w)) {\n");
-    let mut id = 100u32;
-    for control in &p.controls { if let Control::Button(_,_,_,list) = control {
+    c.push_str("static int vex_ready;\nstatic LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {\n switch(m) {\n case WM_COMMAND:\n if (!vex_ready) break;\n switch(LOWORD(w)) {\n");
+    for (index, control) in p.controls.iter().enumerate() { if let Control::Button(_,_,_,list) = control {
+        let id = 100 + index;
         c.push_str(&format!("case {id}: if (HIWORD(w) == BN_CLICKED) {{\n"));
         emit_actions(&mut c,list,&inputs,&p.variables)?;
-        c.push_str("} return 0;\n"); id += 1;
+        c.push_str("} return 0;\n");
     }}
+    for (index, control) in p.controls.iter().enumerate() {
+        let (name,is_dropdown) = match control {
+            Control::Input(n,_,_,_,_) | Control::Textarea(n,_,_,_,_) | Control::List(n,_,_,_,_) => (n,false),
+            Control::Dropdown(n,_,_,_,_) => (n,true),
+            _ => continue,
+        };
+        let events: Vec<_> = p.controls.iter().filter_map(|c| if let Control::Event(kind,target,body) = c { if target == name { Some((kind,body)) } else { None } } else { None }).collect();
+        if events.is_empty() { continue; }
+        c.push_str(&format!("case {}:\n",100+index));
+        for (kind,body) in events {
+            let notification = match kind.as_str() { "change" => "EN_CHANGE", "select" if is_dropdown => "CBN_SELCHANGE", "select" => "LBN_SELCHANGE", _ => "LBN_DBLCLK" };
+            c.push_str(&format!("if (HIWORD(w) == {notification}) {{\n"));
+            emit_actions(&mut c,body,&inputs,&p.variables)?;
+            c.push_str("}\n");
+        }
+        c.push_str("return 0;\n");
+    }
     c.push_str("} break;\n");
     if has_status { c.push_str("case WM_SIZE: if (status_window) MoveWindow(status_window, 0, HIWORD(l) > 24 ? HIWORD(l)-24 : 0, LOWORD(l), 24, TRUE); return 0;\n"); }
     if p.dark { c.push_str("case WM_CTLCOLORSTATIC: SetTextColor((HDC)w, RGB(240,240,240)); SetBkColor((HDC)w, RGB(40,40,40)); return (LRESULT)dark_brush;\n"); }
@@ -478,21 +581,21 @@ static void vex_load_list(HWND list, const char *path) {
     c.push_str("DestroyWindow(h); return 0;\n case WM_DESTROY: PostQuitMessage(0); return 0;\n } return DefWindowProcA(h,m,w,l); }\nint WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmd, int show) {\n WNDCLASSA wc = {0}; MSG msg; (void)prev; (void)cmd;\n wc.lpfnWndProc = proc; wc.hInstance = instance; wc.lpszClassName = \"VexWindow\"; wc.hCursor = LoadCursor(NULL, IDC_ARROW);\n");
     c.push_str(if p.dark { " dark_brush = CreateSolidBrush(RGB(40,40,40)); wc.hbrBackground = dark_brush;\n" } else { " wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);\n" });
     c.push_str(&format!(" if (!RegisterClassA(&wc)) return 1;\n main_window = CreateWindowExA(0, wc.lpszClassName, {}, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, {}, {}, NULL, NULL, instance, NULL);\n if (!main_window) return 1;\n",cstr(&p.title),p.width,p.height));
-    id = 100;
     timer = 1;
-    for control in &p.controls { match control {
+    for (index,control) in p.controls.iter().enumerate() { let id = 100 + index; match control {
         Control::Variable(name, words) => emit_assignment(&mut c,name,words,&p.variables)?,
         Control::Text(t,x,y) => c.push_str(&format!(" CreateWindowExA(0, \"STATIC\", {}, WS_CHILD|WS_VISIBLE, {x}, {y}, 300, 24, main_window, NULL, instance, NULL);\n",cstr(t))),
-        Control::Input(n,placeholder,x,y,width) => c.push_str(&format!(" field_{n} = CreateWindowExA(WS_EX_CLIENTEDGE, \"EDIT\", \"\", WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL, {x}, {y}, {width}, 25, main_window, NULL, instance, NULL);\n {{ static const WCHAR hint[] = {{{}}}; SendMessageW(field_{n}, 0x1501, 0, (LPARAM)hint); }}\n",wide(placeholder))),
-        Control::Button(t,x,y,_) => { c.push_str(&format!(" CreateWindowExA(0, \"BUTTON\", {}, WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON, {x}, {y}, 110, 28, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n",cstr(t))); id += 1; }
+        Control::Input(n,placeholder,x,y,width) => c.push_str(&format!(" field_{n} = CreateWindowExA(WS_EX_CLIENTEDGE, \"EDIT\", \"\", WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL, {x}, {y}, {width}, 25, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n {{ static const WCHAR hint[] = {{{}}}; SendMessageW(field_{n}, 0x1501, 0, (LPARAM)hint); }}\n",wide(placeholder))),
+        Control::Textarea(n,x,y,width,height) => c.push_str(&format!(" field_{n} = CreateWindowExA(WS_EX_CLIENTEDGE, \"EDIT\", \"\", WS_CHILD|WS_VISIBLE|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN, {x}, {y}, {width}, {height}, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n SendMessageA(field_{n}, EM_SETLIMITTEXT, 1048576, 0);\n")),
+        Control::Button(t,x,y,_) => { c.push_str(&format!(" CreateWindowExA(0, \"BUTTON\", {}, WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON, {x}, {y}, 110, 28, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n",cstr(t))); }
         Control::Checkbox(n,t,x,y,checked) => { c.push_str(&format!(" {{ HWND box = field_{n} = CreateWindowExA(0, \"BUTTON\", {}, WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX, {x}, {y}, 190, 24, main_window, NULL, instance, NULL);",cstr(t))); if *checked { c.push_str(" SendMessageA(box, BM_SETCHECK, BST_CHECKED, 0);"); } c.push_str(" }\n"); }
-        Control::Dropdown(n,items,x,y,width) => { c.push_str(&format!(" {{ HWND combo = field_{n} = CreateWindowExA(0, \"COMBOBOX\", \"\", WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL, {x}, {y}, {width}, 200, main_window, NULL, instance, NULL);\n")); for item in items { c.push_str(&format!(" SendMessageA(combo, CB_ADDSTRING, 0, (LPARAM){});\n",cstr(item))); } c.push_str(" SendMessageA(combo, CB_SETCURSEL, 0, 0); }\n"); }
-        Control::List(n,x,y,width,height) => c.push_str(&format!(" field_{n} = CreateWindowExA(WS_EX_CLIENTEDGE, \"LISTBOX\", \"\", WS_CHILD|WS_VISIBLE|WS_VSCROLL|LBS_NOTIFY, {x}, {y}, {width}, {height}, main_window, NULL, instance, NULL);\n")),
+        Control::Dropdown(n,items,x,y,width) => { c.push_str(&format!(" {{ HWND combo = field_{n} = CreateWindowExA(0, \"COMBOBOX\", \"\", WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL, {x}, {y}, {width}, 200, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n")); for item in items { c.push_str(&format!(" SendMessageA(combo, CB_ADDSTRING, 0, (LPARAM){});\n",cstr(item))); } c.push_str(" SendMessageA(combo, CB_SETCURSEL, 0, 0); }\n"); }
+        Control::List(n,x,y,width,height) => c.push_str(&format!(" field_{n} = CreateWindowExA(WS_EX_CLIENTEDGE, \"LISTBOX\", \"\", WS_CHILD|WS_VISIBLE|WS_VSCROLL|LBS_NOTIFY, {x}, {y}, {width}, {height}, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n")),
         Control::Status(t) => c.push_str(&format!(" status_window = CreateWindowExA(0, \"STATIC\", {}, WS_CHILD|WS_VISIBLE|SS_SUNKEN, 0, 0, 0, 24, main_window, NULL, instance, NULL);\n {{ RECT r; GetClientRect(main_window, &r); MoveWindow(status_window, 0, r.bottom > 24 ? r.bottom-24 : 0, r.right, 24, TRUE); }}\n",cstr(t))),
         Control::Timer(seconds,_) => { c.push_str(&format!(" SetTimer(main_window, {timer}, {}, NULL);\n",seconds*1000)); timer+=1; }
-        Control::Start(_) | Control::Close(_) => ()
+        Control::Start(_) | Control::Close(_) | Control::Event(_,_,_) => ()
     }}
-    c.push_str(" ShowWindow(main_window, show); UpdateWindow(main_window);\n");
+    c.push_str(" vex_ready = 1; ShowWindow(main_window, show); UpdateWindow(main_window);\n");
     for control in &p.controls { if let Control::Start(list) = control { emit_actions(&mut c,list,&inputs,&p.variables)?; } }
     c.push_str(" while (GetMessageA(&msg, NULL, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageA(&msg); }\n");
     if p.dark { c.push_str(" DeleteObject(dark_brush);\n"); }
@@ -537,9 +640,9 @@ fn compile(c: &str, output: &Path) -> Result<(),String> {
     let tmp = env::temp_dir().join(format!("vex-{}-{stamp}.c",std::process::id()));
     fs::write(&tmp,c).map_err(|e| e.to_string())?;
     let name = Path::new(&tool).file_stem().and_then(|s|s.to_str()).unwrap_or("");
-    if name.eq_ignore_ascii_case("cl") { args.extend(["/nologo".into(),"/O1".into(),tmp.to_string_lossy().into_owned(),format!("/Fe:{}",output.display()),"/link".into(),"/SUBSYSTEM:WINDOWS".into(),"user32.lib".into(),"gdi32.lib".into()]); }
-    else if name.eq_ignore_ascii_case("tcc") { args.extend(["-mwindows".into(),tmp.to_string_lossy().into_owned(),"-o".into(),output.to_string_lossy().into_owned(),"-luser32".into(),"-lgdi32".into()]); }
-    else { args.extend(["-Os".into(),"-s".into(),"-Wl,--subsystem,windows".into(),tmp.to_string_lossy().into_owned(),"-o".into(),output.to_string_lossy().into_owned(),"-luser32".into(),"-lgdi32".into()]); }
+    if name.eq_ignore_ascii_case("cl") { args.extend(["/nologo".into(),"/O1".into(),tmp.to_string_lossy().into_owned(),format!("/Fe:{}",output.display()),"/link".into(),"/SUBSYSTEM:WINDOWS".into(),"user32.lib".into(),"gdi32.lib".into(),"comdlg32.lib".into()]); }
+    else if name.eq_ignore_ascii_case("tcc") { args.extend(["-mwindows".into(),tmp.to_string_lossy().into_owned(),"-o".into(),output.to_string_lossy().into_owned(),"-luser32".into(),"-lgdi32".into(),"-lcomdlg32".into()]); }
+    else { args.extend(["-Os".into(),"-s".into(),"-Wl,--subsystem,windows".into(),tmp.to_string_lossy().into_owned(),"-o".into(),output.to_string_lossy().into_owned(),"-luser32".into(),"-lgdi32".into(),"-lcomdlg32".into()]); }
     let result = Command::new(&tool).args(&args).output();
     let _ = fs::remove_file(&tmp);
     let result = result.map_err(|e| format!("échec du lancement de {tool} : {e}"))?;
@@ -645,6 +748,23 @@ mod tests {
         assert!(code.contains("vex_write_file(\"a.txt\", \" !\", 1)"));
         let invalid = [line(0,"window \"X\" size 400x200 light"),line(4,"on start"),line(8,"save \"a.txt\" with 1")];
         assert!(parse(&invalid).is_err());
+    }
+    #[test] fn editeur_et_dialogues() {
+        let mut lines = Vec::new();
+        read_lines(Path::new("examples/notes.vx"), &mut Vec::new(), &mut HashSet::new(), &mut lines).unwrap();
+        let code = generate(&parse(&lines).unwrap()).unwrap();
+        for pattern in ["ES_MULTILINE", "GetOpenFileNameA", "GetSaveFileNameA", "MoveFileExA", "EN_CHANGE", "vex_edit_file(field_notes, NULL, 0)", "vex_edit_file(field_notes, NULL, 1)"] { assert!(code.contains(pattern), "{pattern}"); }
+    }
+    #[test] fn evenements_validation() {
+        let valid = [line(0,"window \"X\" size 400x200 light"),line(4,"list tasks at 1, 1 size 100x100"),line(4,"on select tasks"),line(8,"popup \"X\" \"Y\""),line(4,"on double_click tasks"),line(8,"popup \"X\" \"Y\"")];
+        let code = generate(&parse(&valid).unwrap()).unwrap();
+        assert!(code.contains("LBN_SELCHANGE")); assert!(code.contains("LBN_DBLCLK"));
+        let duplicate = [line(0,"window \"X\" size 400x200 light"),line(4,"list tasks at 1, 1 size 100x100"),line(4,"on select tasks"),line(8,"close"),line(4,"on select tasks"),line(8,"close")];
+        assert!(parse(&duplicate).is_err());
+        let invalid = [line(0,"window \"X\" size 400x200 light"),line(4,"list tasks at 1, 1 size 100x100"),line(4,"on change tasks"),line(8,"close")];
+        assert!(parse(&invalid).is_err());
+        let missing = [line(0,"window \"X\" size 400x200 light"),line(4,"on start"),line(8,"load input missing from dialog")];
+        assert!(parse(&missing).is_err());
     }
     #[test] fn echappement_c() { assert_eq!(cstr("é\""), "\"\\303\\251\\\"\""); }
 }

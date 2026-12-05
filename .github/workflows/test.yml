@@ -1,0 +1,27 @@
+name: Tests Windows
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Tester et compiler Vex
+        shell: pwsh
+        run: |
+          cargo test --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compiler les applications exemples
+        shell: pwsh
+        run: |
+          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx')) {
+            & .\target\release\vex.exe build $source
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not (Test-Path ([IO.Path]::ChangeExtension($source, '.exe')))) { throw "Exécutable absent : $source" }
+          }

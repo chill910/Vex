@@ -18,6 +18,20 @@ cargo build --release
 
 `vex check fichier.vx` vérifie la syntaxe et les références aux contrôles, sans appeler de compilateur C. `vex build fichier.vx` produit un exécutable à côté de la source, supprime son fichier C temporaire et affiche sa taille. `vex run fichier.vx` construit un exécutable temporaire, attend sa fermeture puis le supprime. `vex version` indique la version du prototype.
 
+### Lancer un programme copié dans le dossier temporaire
+
+Dans PowerShell, utilisez l'opérateur d'appel `&` pour exécuter un chemin construit à partir de `$env:TEMP`. Par exemple :
+
+```powershell
+$testDir = Join-Path $env:TEMP 'vex_test'
+New-Item -ItemType Directory -Force -Path $testDir | Out-Null
+Copy-Item .\examples\task_manager.vx $testDir
+.\target\release\vex.exe build (Join-Path $testDir 'task_manager.vx')
+& (Join-Path $testDir 'task_manager.exe')
+```
+
+La forme `$env:TEMP\vex_test\task_manager.exe` seule est interprétée par PowerShell comme une expression incorrecte, pas comme une commande. Vous pouvez aussi lancer directement `vex run (Join-Path $testDir 'task_manager.vx')` si `vex` est dans le PATH. Les données `taskflow.txt` sont écrites dans le **répertoire courant de PowerShell**, pas nécessairement à côté de l'exécutable.
+
 La compilation graphique utilise le sous-système Windows. GCC et Zig utilisent `-Os -s -Wl,--subsystem,windows`, MSVC ses options équivalentes, et TCC `-mwindows` : TCC ne prend pas en charge les mêmes options d'optimisation que GCC. Le compilateur cherche TCC dans `%LOCALAPPDATA%\Vex\tcc\tcc.exe`, puis les outils dans le PATH. Si aucun n’est trouvé, il extrait son script d’installation intégré dans un fichier temporaire, appelle PowerShell et le supprime ensuite. Les erreurs des outils et de l’installation sont affichées.
 
 ## Scripts PowerShell
@@ -48,7 +62,7 @@ window "My App" size 400x200 light
         popup "Greeting" "Hello, {username}!"
 ```
 
-Une fenêtre unique est acceptée ; les contrôles partagent la même indentation en espaces. `text`, `input`, `button`, `checkbox`, `dropdown`, `list` et `status` créent des contrôles. Les actions d'un bouton, de `on start`, de `on close` et de `every N seconds` sont indentées sous leur déclaration. Les actions disponibles sont `popup`, `clear input nom`, `set text of status to "message"` et `close` (interdit dans `on close`). Les chaînes de popup et de statut peuvent interpoler des champs `input` avec `{nom}`. Les échappements sont `\n`, `\t`, `\"` et `\\` ; `#` introduit un commentaire.
+Une fenêtre unique est acceptée ; les contrôles partagent la même indentation en espaces. `text` (ou `label`), `input`, `textarea`, `button`, `checkbox`, `dropdown`, `list` et `status` créent des contrôles. Les actions d'un bouton, de `on start`, de `on close` et de `every N seconds` sont indentées sous leur déclaration. Les actions disponibles sont `popup`, `clear input nom`, `set text of status to "message"` et `close` (interdit dans `on close`). Les chaînes de popup et de statut peuvent interpoler des champs `input` avec `{nom}`. Les échappements sont `\n`, `\t`, `\"` et `\\` ; `#` introduit un commentaire.
 
 ## Variables et expressions
 
@@ -84,6 +98,12 @@ window "Exemple" size 400x200 light
 
 Les actions `save "fichier.txt" with texte` et `append "fichier.txt" with texte` écrivent une expression de type texte, respectivement en écrasant le fichier ou en ajoutant à la fin. Aucun saut de ligne n'est ajouté automatiquement ; les chemins relatifs sont résolus depuis le répertoire courant. Les erreurs d'ouverture ou d'écriture sont signalées par une boîte de dialogue. L'écriture directe n'est pas atomique et peut tronquer un fichier en cas d'erreur. La lecture générale reste indisponible.
 
+## Éditeur de notes et événements de contrôle
+
+`examples/notes.vx` montre `textarea notes at 20, 50 size 660x300`, puis les actions `load input notes from dialog` et `save input notes to dialog`. Les dialogues sont natifs et leur annulation ne modifie rien. On peut aussi utiliser un chemin littéral à la place de `dialog`. La lecture refuse les fichiers binaires contenant un octet nul et ceux dépassant 1 Mio ; la sauvegarde utilise un fichier temporaire dans le même dossier, puis le remplace. Les textes utilisent l'encodage ANSI de Windows, pas UTF-8 de manière garantie. L'éditeur ne prévient pas des modifications non enregistrées avant ouverture ou fermeture.
+
+Les blocs `on change nom`, `on select nom` et `on double_click nom` acceptent les mêmes actions que les boutons. `on change` fonctionne sur `input` et `textarea`, `on select` sur `list` et `dropdown`, et `on double_click` sur `list`. Le chargement ou l'effacement d'un champ peut aussi déclencher `on change`. Les événements s'exécutent sur le thread de l'interface ; un seul bloc par événement et contrôle est autorisé.
+
 ## Gestionnaire de tâches simplifié
 
 L'exemple `examples/task_manager.vx` utilise également ces actions spécialisées :
@@ -104,4 +124,4 @@ La barre d'état suit la largeur de la fenêtre. `dark` colore son fond et les l
 
 ## Limites importantes
 
-Les enregistrements, listes de données générales, fonctions, boucle `for`, événements de sélection et de double-clic, opérations de fichiers générales, JSON, processus et boîtes de dialogue de fichiers ne sont **pas implémentés**. Les actions de liste ci-dessus sont spécialisées et ne remplacent pas ces fonctionnalités. Les instructions inconnues sont rejetées. Le gestionnaire de tâches est une démonstration limitée, et non l'application complète initialement demandée. Ce prototype n'est pas une version 1.0 prête pour la production.
+Les enregistrements, listes de données générales, fonctions, boucle `for`, contrôles de tableau et de menu, opérations de fichiers générales, JSON, processus et boîtes de dialogue de fichiers ne sont **pas implémentés**. Les actions de liste ci-dessus sont spécialisées et ne remplacent pas ces fonctionnalités. Les instructions inconnues sont rejetées. Le gestionnaire de tâches est une démonstration limitée, et non l'application complète initialement demandée. Ce prototype n'est pas une version 1.0 prête pour la production.
