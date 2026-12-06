@@ -21,7 +21,7 @@ jobs:
       - name: Compiler les applications exemples
         shell: pwsh
         run: |
-          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx', 'examples/texte_dynamique.vx', 'examples/raccourcis.vx', 'examples/carte_stylisee.vx', 'examples/checklist.vx')) {
+          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx', 'examples/texte_dynamique.vx', 'examples/raccourcis.vx', 'examples/carte_stylisee.vx', 'examples/checklist.vx', 'examples/taskflow_checklist.vx')) {
             & .\target\release\vex.exe build $source
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             if (-not (Test-Path ([IO.Path]::ChangeExtension($source, '.exe')))) { throw "Exécutable absent : $source" }
@@ -36,6 +36,11 @@ jobs:
         run: |
           try { .\tests\checklist_windows.ps1 -Executable .\examples\checklist.exe }
           catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+      - name: Vérifier la persistance des checklists
+        shell: pwsh
+        run: |
+          try { .\tests\checklist_fichiers_windows.ps1 -Executable .\examples\taskflow_checklist.exe }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
       - name: Vérifier la checklist avec TinyCC
         shell: pwsh
         run: |
@@ -43,6 +48,10 @@ jobs:
           & .\target\release\vex.exe build .\examples\checklist.vx
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           try { .\tests\checklist_windows.ps1 -Executable .\examples\checklist.exe }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+          & .\target\release\vex.exe build .\examples\taskflow_checklist.vx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          try { .\tests\checklist_fichiers_windows.ps1 -Executable .\examples\taskflow_checklist.exe }
           catch { Write-Output "::error::$($_.Exception.Message)"; throw }
       - name: Vérifier les événements clavier
         shell: pwsh
@@ -121,4 +130,10 @@ jobs:
         run: |
           $studio = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.exe'
           try { .\tests\studio_bibliotheque.ps1 -Studio $studio }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+      - name: Vérifier le constructeur graphique de Studio
+        shell: pwsh
+        run: |
+          $studio = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.exe'
+          try { .\tests\studio_interface.ps1 -Studio $studio }
           catch { Write-Output "::error::$($_.Exception.Message)"; throw }

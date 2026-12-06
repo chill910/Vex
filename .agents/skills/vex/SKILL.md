@@ -39,7 +39,31 @@ Respecter chaque mot et chaque argument, y compris les guillemets, la virgule et
 - Ajouter une ligne décochée avec `add "{champ_prio} - {champ_tache}" to checklist liste_taches`, ou cochée avec `add "{champ_prio} - {champ_tache}" checked to checklist liste_taches`. Les champs interpolés doivent être déclarés.
 - `on check liste_taches` et `on uncheck liste_taches` contiennent des actions indentées et se déclenchent après un changement effectué par l'utilisateur, pas après un ajout. L'utilisateur clique sur la case ou sélectionne la ligne et appuie sur Espace.
 - `remove selected from checklist liste_taches` et `clear checklist liste_taches` suppriment respectivement la sélection et toutes les lignes. `on select` et `on double_click` sont aussi disponibles.
-- Ne pas inventer de lecture du texte sélectionné, d'indice, d'état ou de sauvegarde des cases : ces fonctions ne sont pas encore proposées. Les événements ne donnent pas l'identité de l'élément. Les styles personnalisés et les opérations de fichiers de `list` ne s'appliquent pas à `checklist`. Voir `examples/checklist.vx` pour un programme complet vérifiable.
+- Sauvegarder texte et cases avec `save checklist liste_taches to "taches.txt"`, ou avec `save checklist liste_taches to "taches.txt" if checked auto_save` si `auto_save` est une `checkbox`. Recharger avec `load checklist liste_taches from "taches.txt"`. Le format est spécifique aux checklists et ne doit pas être confondu avec celui de `list`. Un chargement ne déclenche pas les événements ; pour sauvegarder automatiquement les changements, appeler `save` dans les actions d'ajout, de suppression et dans `on check` et `on uncheck`.
+- Ne pas inventer de lecture du texte sélectionné, d'indice ou d'état : ces fonctions ne sont pas encore proposées. Les événements ne donnent pas l'identité de l'élément. Les styles personnalisés et les opérations de fichiers de `list` ne s'appliquent pas à `checklist`. Voir `examples/checklist.vx` et `examples/taskflow_checklist.vx` pour des programmes complets vérifiables.
+
+### Exemple de sauvegarde de checklist
+
+Fichier `exemple_sauvegarde.vx` :
+
+```vex
+window "Taches" size 480x320 light
+    checkbox auto_save "Sauvegarde automatique" at 20, 20 checked
+    checklist taches at 20, 60 size 400x160
+    button "Ajouter" at 20, 240
+        add "Nouvelle tache" to checklist taches
+        save checklist taches to "taches.txt" if checked auto_save
+    on start
+        load checklist taches from "taches.txt"
+    on check taches
+        save checklist taches to "taches.txt" if checked auto_save
+    on uncheck taches
+        save checklist taches to "taches.txt" if checked auto_save
+```
+
+## Construire une interface dans Studio
+
+L'onglet **Interface** ajoute des contrôles et propose 13 styles prédéfinis ; une fenêtre est créée si le document est vide. Le glisser-déposer met à jour les coordonnées du code. Sélectionner un élément permet de changer son texte, sa taille lorsque la déclaration le permet, et d'appliquer un style compatible. Cliquer sur le fond permet de modifier le titre et la taille de la fenêtre ; une barre d'état peut aussi être ajoutée. **Style** remplace les styles existants ; l'aperçu est schématique et les projets avec `import` ne sont pas pris en charge par le constructeur. Les actions, événements, propriétés non proposées et véritables menus Windows ne sont pas construits visuellement : ne pas prétendre le contraire. Le code reste modifiable dans l'onglet **Code**.
 
 ### Exemple de gestionnaire de tâches complet
 

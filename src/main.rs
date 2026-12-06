@@ -1,6 +1,8 @@
 mod expressions;
 #[cfg(test)]
 mod studio_library;
+#[cfg(test)]
+mod studio_design;
 use std::collections::{HashMap, HashSet};
 use expressions::Type;
 use std::env;
@@ -161,7 +163,7 @@ fn parse_style(line: &Line, words: &[String], dark: bool) -> Result<Style,String
     Ok(style)
 }
 #[derive(Debug)]
-enum Action { AddChecklist(String,String,bool), ClearChecklist(String), RemoveChecklist(String), AddList(String,String), RemoveList(String), StyleColor(String,bool,u32), ClearList(String), Beep(Vec<String>,Vec<String>), Move(String,u32,u32), Resize(String,u32,u32), SetText(String,String), Visible(String,bool), Enabled(String,bool), EditFile(bool,String,Option<String>), WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
+enum Action { SaveChecklist(String,String,Option<String>), LoadChecklist(String,String), AddChecklist(String,String,bool), ClearChecklist(String), RemoveChecklist(String), AddList(String,String), RemoveList(String), StyleColor(String,bool,u32), ClearList(String), Beep(Vec<String>,Vec<String>), Move(String,u32,u32), Resize(String,u32,u32), SetText(String,String), Visible(String,bool), Enabled(String,bool), EditFile(bool,String,Option<String>), WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
 #[derive(Debug)]
 enum Control {
     Panel(String,u32,u32,u32,u32),
@@ -243,6 +245,9 @@ fn parse_action_block(lines: &[Line], index: &mut usize, indent: usize) -> Resul
             "load" if w.len()==5 && w[1]=="input" && w[3]=="from" => Action::EditFile(false,w[2].clone(),if w[4]=="dialog" { None } else { Some(literal(line,&w[4])?.to_owned()) }),
             "save" if w.len()==5 && w[1]=="input" && w[3]=="to" => Action::EditFile(true,w[2].clone(),if w[4]=="dialog" { None } else { Some(literal(line,&w[4])?.to_owned()) }),
             "save" | "append" if w.len() >= 4 && w[1].starts_with('"') && w[2] == "with" => Action::WriteFile(w[0] == "append",literal(line,&w[1])?.to_owned(),w[3..].to_vec()),
+            "save" if w.len()==5 && w[1]=="checklist" && w[3]=="to" => Action::SaveChecklist(w[2].clone(),literal(line,&w[4])?.into(),None),
+            "save" if w.len()==8 && w[1]=="checklist" && w[3]=="to" && w[5]=="if" && w[6]=="checked" => Action::SaveChecklist(w[2].clone(),literal(line,&w[4])?.into(),Some(w[7].clone())),
+            "load" if w.len()==5 && w[1]=="checklist" && w[3]=="from" => Action::LoadChecklist(w[2].clone(),literal(line,&w[4])?.into()),
             "save" if w.len()==5 && w[1]=="list" && w[3]=="to" => Action::SaveList(w[2].clone(),literal(line,&w[4])?.into(),None),
             "save" if w.len()==8 && w[1]=="list" && w[3]=="to" && w[5]=="if" && w[6]=="checked" => Action::SaveList(w[2].clone(),literal(line,&w[4])?.into(),Some(w[7].clone())),
             "load" if w.len()==5 && w[1]=="list" && w[3]=="from" => Action::LoadList(w[2].clone(),literal(line,&w[4])?.into()),
@@ -422,6 +427,8 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
 }
 fn validate_actions(list: &[Action], variables: &HashMap<String,Type>, inputs: &HashSet<String>, checkboxes: &HashSet<String>, dropdowns: &HashSet<String>, lists: &HashSet<String>, checklists: &HashSet<String>, ui_names: &HashSet<String>, text_targets: &HashSet<String>, styles: &HashMap<String,Style>, in_close: bool) -> Result<(),String> {
     for action in list { match action {
+        Action::SaveChecklist(name,_,checkbox) => { if !checklists.contains(name) { return Err(format!("checklist inconnue : {name}")); } if let Some(name) = checkbox { if !checkboxes.contains(name) { return Err(format!("case inconnue : {name}")); } } },
+        Action::LoadChecklist(name,_) => if !checklists.contains(name) { return Err(format!("checklist inconnue : {name}")); },
         Action::AddChecklist(name,text,_) => { if !checklists.contains(name) { return Err(format!("checklist inconnue : {name}")); } let allowed=inputs.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(text,&allowed)?; },
         Action::ClearChecklist(name) | Action::RemoveChecklist(name) => if !checklists.contains(name) { return Err(format!("checklist inconnue : {name}")); },
         Action::AddList(name,text) => { if !lists.contains(name) { return Err(format!("liste inconnue : {name}")); } let allowed=inputs.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(text,&allowed)?; },
@@ -542,6 +549,11 @@ fn emit_actions(c: &mut String, list: &[Action], inputs: &HashSet<String>, varia
             let target=if name == "status" { "status_window".to_string() } else { format!("field_{name}") };
             c.push_str(&format!("SetWindowTextA({target}, text); InvalidateRect({target}, NULL, TRUE); }}\n"));
         }
+        Action::SaveChecklist(name,path,checkbox) => {
+            if let Some(checkbox) = checkbox { c.push_str(&format!("if (SendMessageA(field_{checkbox}, BM_GETCHECK, 0, 0) == BST_CHECKED) ")); }
+            c.push_str(&format!("vex_save_checklist(field_{name}, {});\n",cstr(path)));
+        }
+        Action::LoadChecklist(name,path) => c.push_str(&format!("vex_load_checklist(field_{name}, {});\n",cstr(path))),
         Action::AddChecklist(name,text,checked) => {
             c.push_str("{ char text[4096] = {0}, value[2048]; LRESULT index;\n");
             interpolation_append(c,"text",text,inputs,variables)?;
@@ -688,6 +700,96 @@ static void vex_draw_style(DRAWITEMSTRUCT *item, VEXSTYLE *style, int button) {
         } }
     }
     for control in &p.controls { if let Some(list) = actions(control) { find_used(list,&mut used_add,&mut used_remove,&mut used_save,&mut used_load,&mut used_write,&mut used_edit); } }
+    fn checklist_files(actions: &[Action], save: &mut bool, load: &mut bool) {
+        for action in actions { match action {
+            Action::SaveChecklist(..) => *save=true, Action::LoadChecklist(..) => *load=true,
+            Action::If(branches,other) => { for (_,body) in branches { checklist_files(body,save,load); } checklist_files(other,save,load); },
+            Action::While(_,body) | Action::Repeat(_,body) => checklist_files(body,save,load), _ => ()
+        } }
+    }
+    let (mut used_check_save,mut used_check_load)=(false,false);
+    for control in &p.controls { if let Some(list)=actions(control) { checklist_files(list,&mut used_check_save,&mut used_check_load); } }
+    if used_check_save { c.push_str(r#"
+/* Fichier versionné : état, tabulation, texte échappé ; sauvegarde temporaire avant remplacement. */
+static void vex_save_checklist(HWND list, const char *path) {
+    char full[MAX_PATH], dir[MAX_PATH], temp[MAX_PATH] = {0}, *part, *text = NULL;
+    DWORD len; LRESULT count, i; FILE *file = NULL; size_t total=0; int ok = 1;
+    len = GetFullPathNameA(path, MAX_PATH, full, &part);
+    if (!len || len >= MAX_PATH || !part || part == full) goto error;
+    memcpy(dir, full, (size_t)(part-full)); dir[part-full] = 0;
+    if (!GetTempFileNameA(dir, "vex", 0, temp)) goto error;
+    file = fopen(temp, "wb"); if (!file) goto error;
+    count = SendMessageA(list, LB_GETCOUNT, 0, 0);
+    if (count == LB_ERR || count > 65535 || fputs("VEXCHECKLIST1\n", file) == EOF) ok = 0;
+    for (i=0; ok && i<count; ++i) {
+        LRESULT length=SendMessageA(list, LB_GETTEXTLEN, (WPARAM)i, 0);
+        LRESULT state=SendMessageA(list, LB_GETITEMDATA, (WPARAM)i, 0); size_t j;
+        if (length == LB_ERR || length > 4095 || state == LB_ERR || (total+=(size_t)length)>16777216 || !(text=(char*)malloc((size_t)length+1))) { ok=0; break; }
+        if (SendMessageA(list, LB_GETTEXT, (WPARAM)i, (LPARAM)text) == LB_ERR || fputc(state ? '1' : '0', file) == EOF || fputc('\t', file) == EOF) ok=0;
+        for (j=0; ok && j<(size_t)length; ++j) {
+            unsigned char ch=(unsigned char)text[j];
+            if (ch == '\\' || ch == '\n' || ch == '\r') {
+                if (fputc('\\',file)==EOF || fputc(ch=='\\' ? '\\' : ch=='\n' ? 'n' : 'r',file)==EOF) ok=0;
+            } else if (fputc(ch,file)==EOF) ok=0;
+        }
+        if (ok && fputc('\n',file)==EOF) ok=0;
+        free(text); text=NULL;
+    }
+    if (fclose(file) != 0) ok=0; file=NULL;
+    if (!ok || !MoveFileExA(temp, full, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) goto error;
+    return;
+error:
+    if (file) fclose(file); if (text) free(text); if (temp[0]) DeleteFileA(temp);
+    MessageBoxA(main_window, "Impossible de sauvegarder la checklist.", "Vex", MB_OK | MB_ICONERROR);
+}
+"#); }
+    if used_check_load { c.push_str(r#"
+typedef struct VexCheckLine { struct VexCheckLine *next; int checked; char text[1]; } VexCheckLine;
+static void vex_load_checklist(HWND list, const char *path) {
+    FILE *file = fopen(path, "rb"); char line[8196], decoded[4096];
+    VexCheckLine *first=NULL, *last=NULL, *node, *next; size_t length, total=0, count=0, j; int ch, ok=1, header=1;
+    if (!file) { DWORD a=GetFileAttributesA(path); DWORD e=GetLastError(); if (a == INVALID_FILE_ATTRIBUTES && (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND)) return; MessageBoxA(main_window, "Impossible d'ouvrir la checklist.", "Vex", MB_OK | MB_ICONERROR); return; }
+    while (ok) {
+        length=0;
+        while ((ch=fgetc(file)) != EOF && ch != '\n') {
+            if (ch == 0 || length >= sizeof(line)-1) { ok=0; break; }
+            line[length++]=(char)ch;
+        }
+        if (!ok) break;
+        if (ch == EOF && length == 0) break;
+        if (ch == EOF) { ok=0; break; }
+        if (length && line[length-1]=='\r') --length;
+        line[length]=0;
+        if (header) { if (strcmp(line,"VEXCHECKLIST1") != 0) ok=0; header=0; continue; }
+        if (length < 2 || (line[0] != '0' && line[0] != '1') || line[1] != '\t') { ok=0; break; }
+        j=0;
+        for (size_t i=2; i<length; ++i) {
+            char c=line[i];
+            if (c=='\\') { if (++i>=length) { ok=0; break; } c=line[i]; if (c=='n') c='\n'; else if (c=='r') c='\r'; else if (c!='\\') { ok=0; break; } }
+            if (j>=sizeof(decoded)-1) { ok=0; break; }
+            decoded[j++]=c;
+        }
+        if (!ok || ++count>65535 || (total+=j)>16777216) { ok=0; break; }
+        decoded[j]=0;
+        node=(VexCheckLine*)malloc(sizeof(VexCheckLine)+j);
+        if (!node) { ok=0; break; }
+        node->next=NULL; node->checked=(line[0]=='1'); memcpy(node->text,decoded,j+1);
+        if (last) last->next=node; else first=node; last=node;
+    }
+    if (ferror(file) || header) ok=0;
+    if (fclose(file)!=0) ok=0;
+    if (ok) {
+        SendMessageA(list, LB_RESETCONTENT, 0, 0);
+        for (node=first; node; node=node->next) {
+            LRESULT i=SendMessageA(list, LB_ADDSTRING, 0, (LPARAM)node->text);
+            if (i == LB_ERR || i == LB_ERRSPACE || SendMessageA(list, LB_SETITEMDATA, (WPARAM)i, node->checked) == LB_ERR) { ok=0; break; }
+        }
+        InvalidateRect(list,NULL,TRUE);
+    }
+    for (node=first; node; node=next) { next=node->next; free(node); }
+    if (!ok) MessageBoxA(main_window, "Chargement de checklist impossible ou fichier invalide.", "Vex", MB_OK | MB_ICONERROR);
+}
+"#); }
     if used_edit { c.push_str(r#"
 static void vex_edit_file(HWND edit, const char *path, int save) {
     char chosen[MAX_PATH] = {0}, full[MAX_PATH], dir[MAX_PATH], temp[MAX_PATH] = {0};
@@ -1210,6 +1312,33 @@ mod tests {
         assert_eq!(tokens("close #abcdef").unwrap(),vec!["close"]);
         assert_eq!(tokens("#abcdef").unwrap(),Vec::<String>::new());
         assert!(parse(&[root,line(4,"on start"),line(8,"clear list absent")]).is_err());
+    }
+    #[test] fn constructeur_visuel_genere_du_vex_valide() {
+        let source="window \"Test\" size 720x480 light\n";
+        for kind in 0..studio_design::TYPES.len() { for style in 0..studio_design::STYLES.len() {
+            let code=studio_design::ajouter(source,kind,style,20,30).unwrap();
+            let lignes: Vec<Line>=code.lines().map(|raw| line(raw.len()-raw.trim_start().len(),raw.trim_start())).collect();
+            generate(&parse(&lignes).unwrap_or_else(|e|panic!("outil {kind}, style {style} : {e}"))).unwrap();
+            let changed=if kind == 9 { studio_design::modifier_fenetre(&code,Some("Nouvelle"),Some("640x480")).unwrap() } else { studio_design::deplacer(&code,0,60,80).unwrap() };
+            let lignes: Vec<Line>=changed.lines().map(|raw| line(raw.len()-raw.trim_start().len(),raw.trim_start())).collect();
+            parse(&lignes).unwrap();
+            if [0,1,2,3,6,8].contains(&kind) {
+                let changed=studio_design::modifier(&changed,0,None,None,Some(style)).unwrap();
+                let lignes: Vec<Line>=changed.lines().map(|raw| line(raw.len()-raw.trim_start().len(),raw.trim_start())).collect();
+                parse(&lignes).unwrap();
+            }
+        } }
+    }
+    #[test] fn checklist_persistance_syntaxe() {
+        let mut lignes=Vec::new();
+        read_lines(Path::new("examples/taskflow_checklist.vx"),&mut Vec::new(),&mut HashSet::new(),&mut lignes).unwrap();
+        let code=generate(&parse(&lignes).unwrap()).unwrap();
+        for motif in ["vex_save_checklist", "vex_load_checklist", "VEXCHECKLIST1", "MOVEFILE_REPLACE_EXISTING", "BM_GETCHECK"] { assert!(code.contains(motif), "{motif}"); }
+        let root=line(0,"window \"X\" size 400x200 light");
+        let check=line(4,"checklist choix at 1, 1 size 100x100");
+        assert!(parse(&[root.clone(),check.clone(),line(4,"on start"),line(8,"save checklist choix to \"a.txt\" if checked absent")]).is_err());
+        assert!(parse(&[root.clone(),line(4,"list choix at 1, 1 size 100x100"),line(4,"on start"),line(8,"load checklist choix from \"a.txt\"")]).is_err());
+        assert!(parse(&[root,check,line(4,"on start"),line(8,"save list choix to \"a.txt\"")]).is_err());
     }
     #[test] fn checklist_syntaxe_et_validation() {
         let mut lignes=Vec::new();

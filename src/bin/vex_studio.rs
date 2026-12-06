@@ -5,6 +5,10 @@
 mod studio_library;
 
 #[cfg(any(windows, test))]
+#[path = "../studio_design.rs"]
+mod studio_design;
+
+#[cfg(any(windows, test))]
 fn texte_editeur(source: &str) -> String {
     source.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\n', "\r\n")
 }
@@ -68,6 +72,7 @@ mod windows {
     const BS_OWNERDRAW: u32 = 0x000b;
     const EM_REPLACESEL: u32 = 0x00c2;
     const EM_SETMODIFY: u32 = 0x00b9;
+    const EM_SETLIMITTEXT: u32 = 0x00c5;
     const EM_GETMODIFY: u32 = 0x00b8;
     const EM_GETSEL: u32 = 0x00b0;
     const EM_LINEFROMCHAR: u32 = 0x00c9;
@@ -93,6 +98,22 @@ mod windows {
     const ID_ASSOCIER: usize = 210;
     const ID_INSERT: usize = 211;
     const ID_SEARCH: usize = 110;
+    const ID_VIEW_CODE: usize = 300;
+    const ID_VIEW_DESIGN: usize = 301;
+    const ID_CANVAS: usize = 302;
+    const ID_DESIGN_TYPE: usize = 303;
+    const ID_DESIGN_STYLE: usize = 304;
+    const ID_DESIGN_ADD: usize = 305;
+    const ID_DESIGN_TEXT: usize = 307;
+    const ID_DESIGN_SIZE: usize = 308;
+    const ID_DESIGN_APPLY: usize = 309;
+    const ID_DESIGN_APPLY_STYLE: usize = 310;
+    const CB_ADDSTRING: u32 = 0x0143;
+    const CB_GETCURSEL: u32 = 0x0147;
+    const CB_SETCURSEL: u32 = 0x014e;
+    const WM_LBUTTONDOWN: u32 = 0x0201;
+    const WM_LBUTTONUP: u32 = 0x0202;
+    const WM_MOUSEMOVE: u32 = 0x0200;
     const LB_RESETCONTENT: u32 = 0x0184;
     const LB_SETCURSEL: u32 = 0x0186;
     const EM_SETCUEBANNER: u32 = 0x1501;
@@ -139,6 +160,9 @@ mod windows {
         fn GetKeyState(key: i32) -> i16;
         fn DrawTextW(dc: Handle, text: *const u16, length: i32, rect: *mut Rect, format: u32) -> i32;
         fn DrawFocusRect(dc: Handle, rect: *const Rect) -> i32;
+        fn InvalidateRect(hwnd: Handle, rect: *const Rect, erase: i32) -> i32;
+        fn SetCapture(hwnd: Handle) -> Handle;
+        fn ReleaseCapture() -> i32;
     }
     #[link(name="kernel32")]
     extern "system" { fn GetModuleHandleW(name: *const u16) -> Handle; }
@@ -195,7 +219,8 @@ mod windows {
     const MUTED: u32 = rgb(153, 171, 194);
     const ACCENT: u32 = rgb(72, 195, 215);
     struct Theme { background: Handle, panel: Handle, editor: Handle, font_ui: Handle }
-    struct State { hwnd: Handle, edit: Handle, list: Handle, search: Handle, detail: Handle, insert: Handle, visible: Vec<usize>, log: Handle, status: Handle, guide: Handle, title: Handle, subtitle: Handle, library_label: Handle, editor_label: Handle, log_label: Handle, buttons: Vec<Handle>, theme: Theme, old_edit_proc: isize, path: Option<PathBuf>, busy: bool, sender: Sender<String>, receiver: Receiver<String> }
+    struct Design { code_tab: Handle, visual_tab: Handle, canvas: Handle, kinds: Handle, styles: Handle, add: Handle, help: Handle, text: Handle, size: Handle, apply: Handle, apply_style: Handle, active: bool, selected: Option<usize>, drag: Option<(usize,i32,i32)>, old_proc: isize }
+    struct State { design: Design, hwnd: Handle, edit: Handle, list: Handle, search: Handle, detail: Handle, insert: Handle, visible: Vec<usize>, log: Handle, status: Handle, guide: Handle, title: Handle, subtitle: Handle, library_label: Handle, editor_label: Handle, log_label: Handle, buttons: Vec<Handle>, theme: Theme, old_edit_proc: isize, path: Option<PathBuf>, busy: bool, sender: Sender<String>, receiver: Receiver<String> }
     thread_local! { static STATE: RefCell<Option<State>> = const { RefCell::new(None) }; }
     fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() }
     unsafe fn set_text(hwnd: Handle, text: &str) { SetWindowTextW(hwnd, wide(text).as_ptr()); }
@@ -219,6 +244,7 @@ mod windows {
         env::var_os("PATH").map(|p| env::split_paths(&p).any(|dir| ["tcc.exe","zig.exe","gcc.exe","cl.exe"].iter().any(|name| dir.join(name).is_file()))).unwrap_or(false)
     }
     unsafe fn refresh() {
+        if let Some(canvas)=state(|s|s.design.canvas) { InvalidateRect(canvas,ptr::null(),1); }
         if let Some((status,edit,busy,editor_label,path)) = state(|s| (s.status,s.edit,s.busy,s.editor_label,s.path.clone())) {
             let mut start = 0u32; let mut end = 0u32;
             SendMessageW(edit, EM_GETSEL, &mut start as *mut u32 as usize, &mut end as *mut u32 as isize);
@@ -372,7 +398,7 @@ mod windows {
         SetFocus(edit); refresh();
     }
     unsafe fn layout(hwnd: Handle) {
-        let Some((edit,list,search,detail,insert,log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons)) = state(|s| (s.edit,s.list,s.search,s.detail,s.insert,s.log,s.status,s.guide,s.title,s.subtitle,s.library_label,s.editor_label,s.log_label,s.buttons.clone())) else { return; };
+        let Some((edit,list,search,detail,insert,log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons,code_tab,visual_tab,canvas,kinds,styles,add,help,text,size,apply,apply_style,active)) = state(|s| (s.edit,s.list,s.search,s.detail,s.insert,s.log,s.status,s.guide,s.title,s.subtitle,s.library_label,s.editor_label,s.log_label,s.buttons.clone(),s.design.code_tab,s.design.visual_tab,s.design.canvas,s.design.kinds,s.design.styles,s.design.add,s.design.help,s.design.text,s.design.size,s.design.apply,s.design.apply_style,s.design.active)) else { return; };
         let mut rect = Rect {left:0,top:0,right:0,bottom:0}; GetClientRect(hwnd,&mut rect);
         let w=rect.right.max(760); let h=rect.bottom.max(600); let side=250;
         MoveWindow(title,20,13,400,35,1);
@@ -387,9 +413,22 @@ mod windows {
         MoveWindow(list,20,list_y,side,list_height,1);
         MoveWindow(detail,20,list_y+list_height+8,side,95,1);
         MoveWindow(insert,20,list_y+list_height+110,side,30,1);
-        MoveWindow(editor_label,main_x,main_y,main_width,20,1);
+        MoveWindow(editor_label,main_x,main_y,(main_width-210).max(100),20,1);
+        MoveWindow(code_tab,main_x+main_width-205,main_y-4,80,26,1);
+        MoveWindow(visual_tab,main_x+main_width-120,main_y-4,120,26,1);
         let log_height=142; let status_y=h-30; let log_y=status_y-log_height-10;
         MoveWindow(edit,main_x,main_y+26,main_width,(log_y-main_y-53).max(80),1);
+        MoveWindow(kinds,main_x,main_y+28,160,220,1);
+        MoveWindow(styles,main_x+168,main_y+28,140,220,1);
+        MoveWindow(add,main_x+316,main_y+28,140,28,1);
+        MoveWindow(text,main_x,main_y+62,150,27,1);
+        MoveWindow(size,main_x+158,main_y+62,92,27,1);
+        MoveWindow(apply,main_x+258,main_y+62,96,27,1);
+        MoveWindow(apply_style,main_x+362,main_y+62,94,27,1);
+        MoveWindow(help,main_x,main_y+95,main_width,36,1);
+        MoveWindow(canvas,main_x,main_y+135,main_width,(log_y-main_y-162).max(80),1);
+        ShowWindow(edit,if active {0} else {5});
+        for control in [kinds,styles,add,help,text,size,apply,apply_style,canvas] { ShowWindow(control,if active {5} else {0}); }
         MoveWindow(log_label,main_x,log_y-22,main_width,18,1);
         MoveWindow(log,main_x,log_y,main_width,log_height,1);
         MoveWindow(status,20,status_y,w-40,22,1);
@@ -418,6 +457,127 @@ mod windows {
         if old_font != 0 { SelectObject(item.dc,old_font); }
         if small != 0 { DeleteObject(small); }
     }
+    // Les coordonnées de l'aperçu sont mises à l'échelle : le code reste la source de vérité.
+    unsafe fn geometry(canvas: Handle, layout: &super::studio_design::Layout) -> (f64,i32,i32) {
+        let mut rect=Rect {left:0,top:0,right:0,bottom:0}; GetClientRect(canvas,&mut rect);
+        let scale=(((rect.right-24).max(1) as f64 / layout.width as f64).min((rect.bottom-24).max(1) as f64 / layout.height as f64)).min(1.0);
+        (scale,12,12)
+    }
+    unsafe fn draw_canvas(item: &mut DrawItem) {
+        let source=state(|s|get_text(s.edit)).unwrap_or_default();
+        let rect=&item.rect; let dc=item.dc;
+        let bg=CreateSolidBrush(rgb(225,232,239)); let old=SelectObject(dc,bg);
+        RoundRect(dc,rect.left,rect.top,rect.right,rect.bottom,4,4); SelectObject(dc,old); DeleteObject(bg);
+        let Ok(layout)=super::studio_design::lire(&source) else {
+            let msg=wide("Créez ou ouvrez une fenêtre Vex sans import pour utiliser le constructeur.");
+            let mut r=Rect {left:12,top:12,right:rect.right-12,bottom:rect.bottom-12};
+            SetTextColor(dc,rgb(30,40,50)); SetBkMode(dc,1); DrawTextW(dc,msg.as_ptr(),-1,&mut r,0x10); return;
+        };
+        let (scale,ox,oy)=geometry(item.hwnd,&layout);
+        let paper=CreateSolidBrush(if layout.dark { rgb(40,40,40) } else { rgb(255,255,255) }); let old=SelectObject(dc,paper);
+        RoundRect(dc,ox,oy,ox+(layout.width as f64*scale) as i32,oy+(layout.height as f64*scale) as i32,2,2);
+        SelectObject(dc,old); DeleteObject(paper);
+        let selected=state(|s|s.design.selected).flatten();
+        let mut ordered: Vec<_> = layout.elements.iter().enumerate().collect();
+        ordered.sort_by_key(|(_,e)| e.kind != "panel");
+        for (index,e) in ordered {
+            let x=ox+(e.x as f64*scale) as i32; let y=oy+(e.y as f64*scale) as i32;
+            let width=(e.width as f64*scale).max(2.0) as i32; let height=(e.height as f64*scale).max(2.0) as i32;
+            let fill=e.background.unwrap_or_else(|| if e.kind == "panel" {rgb(220,230,240)} else if e.kind == "button" {rgb(225,230,235)} else if layout.dark && (e.kind == "text" || e.kind == "label") {rgb(40,40,40)} else {rgb(247,249,251)});
+            let brush=CreateSolidBrush(fill); let pen=CreatePen(0,if selected==Some(index) {2} else {1},if selected==Some(index) {rgb(0,120,170)} else {rgb(110,125,140)});
+            let old_brush=SelectObject(dc,brush); let old_pen=SelectObject(dc,pen);
+            RoundRect(dc,x,y,x+width,y+height,3,3); SelectObject(dc,old_pen); SelectObject(dc,old_brush); DeleteObject(pen); DeleteObject(brush);
+            let text=wide(&format!("{}  {}",if e.kind=="checkbox" || e.kind=="checklist" {"☐"} else {""},e.label));
+            let mut r=Rect {left:x+3,top:y+1,right:x+width-2,bottom:y+height-1};
+            SetTextColor(dc,e.color.unwrap_or_else(|| if layout.dark && (e.kind=="text" || e.kind=="label") {rgb(240,240,240)} else {rgb(27,42,56)})); SetBkMode(dc,1); DrawTextW(dc,text.as_ptr(),-1,&mut r,0x20|0x8000|0x800);
+        }
+    }
+    unsafe fn design_view(active: bool) {
+        change(|s| { s.design.active=active; s.design.selected=None; s.design.drag=None; });
+        if let Some(hwnd)=state(|s|s.hwnd) { layout(hwnd); }
+        refresh();
+    }
+    unsafe fn replace_source(edit: Handle, source: &str) {
+        if source.len() > 2_000_000 || source.encode_utf16().count() > 2_000_000 {
+            if let Some(hwnd)=state(|s|s.hwnd) { alert(hwnd,"Document trop volumineux : aucune modification n'a été appliquée."); }
+            return;
+        }
+        SendMessageW(edit,EM_SETSEL,0,-1); SendMessageW(edit,EM_REPLACESEL,1,wide(source).as_ptr() as isize); refresh();
+    }
+    unsafe fn design_add() {
+        let Some((edit,kinds,styles,hwnd))=state(|s|(s.edit,s.design.kinds,s.design.styles,s.hwnd)) else { return; };
+        let k=SendMessageW(kinds,CB_GETCURSEL,0,0); let st=SendMessageW(styles,CB_GETCURSEL,0,0);
+        if k < 0 || st < 0 { return; }
+        let source=get_text(edit);
+        match super::studio_design::ajouter(&source,k as usize,st as usize,20,20) {
+            Ok(out) => { replace_source(edit,&out); if let Ok(layout)=super::studio_design::lire(&out) { change(|s|s.design.selected=layout.elements.len().checked_sub(1)); } if let Some((text,size))=state(|s|(s.design.text,s.design.size)) { set_text(text,""); set_text(size,""); } refresh(); },
+            Err(message) => alert(hwnd,&message),
+        }
+    }
+    unsafe fn design_apply(style_only: bool) {
+        let Some((edit,hwnd,text,size,styles,selected))=state(|s|(s.edit,s.hwnd,s.design.text,s.design.size,s.design.styles,s.design.selected)) else { return; };
+        let source=get_text(edit); let label=get_text(text); let dimension=get_text(size);
+        let choice=SendMessageW(styles,CB_GETCURSEL,0,0);
+        let result=if let Some(index)=selected {
+            if style_only {
+                if choice < 0 { return; }
+                super::studio_design::modifier(&source,index,None,None,Some(choice as usize))
+            } else {
+                super::studio_design::modifier(&source,index,if label.is_empty(){None}else{Some(&label)},if dimension.is_empty(){None}else{Some(&dimension)},None)
+            }
+        } else if style_only { Err("Sélectionnez un contrôle compatible pour appliquer un style.".into()) }
+        else { super::studio_design::modifier_fenetre(&source,if label.is_empty(){None}else{Some(&label)},if dimension.is_empty(){None}else{Some(&dimension)}) };
+        match result { Ok(out) => if out != source { replace_source(edit,&out); }, Err(message)=>alert(hwnd,&message) }
+    }
+    unsafe extern "system" fn canvas_proc(hwnd: Handle,msg:u32,w:Wparam,l:Lparam)->Resultat {
+        let old=state(|s|s.design.old_proc).unwrap_or(0);
+        let mouse_x=(l as u16 as i16) as i32; let mouse_y=((l as usize >> 16) as u16 as i16) as i32;
+        if msg == WM_LBUTTONDOWN {
+            let Some(edit)=state(|s|s.edit) else { return 0; };
+            if let Ok(layout)=super::studio_design::lire(&get_text(edit)) {
+                let (scale,ox,oy)=geometry(hwnd,&layout);
+                let mut ordered: Vec<_> = layout.elements.iter().enumerate().collect();
+                ordered.sort_by_key(|(_,e)| e.kind != "panel");
+                let found=ordered.into_iter().rev().find(|(_,e)| {
+                    let x=ox+(e.x as f64*scale) as i32; let y=oy+(e.y as f64*scale) as i32;
+                    mouse_x>=x && mouse_y>=y && mouse_x<x+(e.width as f64*scale).max(2.0) as i32 && mouse_y<y+(e.height as f64*scale).max(2.0) as i32
+                }).map(|(i,e)|(i,mouse_x-ox-(e.x as f64*scale) as i32,mouse_y-oy-(e.y as f64*scale) as i32));
+                change(|s| { s.design.selected=found.map(|v|v.0); s.design.drag=found; });
+                if let Some((index,_,_))=found {
+                    let e=&layout.elements[index];
+                    if let Some((text,size))=state(|s|(s.design.text,s.design.size)) {
+                        set_text(text,if e.texte_editable() { &e.label } else { "" });
+                        let value=if e.taille_editable() { if e.kind=="input" || e.kind=="dropdown" { e.width.to_string() } else { format!("{}x{}",e.width,e.height) } } else { String::new() };
+                        set_text(size,&value);
+                    }
+                }
+                else if let Some((text,size))=state(|s|(s.design.text,s.design.size)) {
+                    set_text(text,&layout.title); set_text(size,&format!("{}x{}",layout.width,layout.height));
+                }
+                if found.is_some() { SetCapture(hwnd); } InvalidateRect(hwnd,ptr::null(),1);
+            }
+            return 0;
+        }
+        if msg == WM_LBUTTONUP {
+            let drag=state(|s|s.design.drag).flatten(); change(|s|s.design.drag=None); ReleaseCapture();
+            if let Some((index,dx,dy))=drag {
+                if let Some((edit,parent))=state(|s|(s.edit,s.hwnd)) {
+                    let source=get_text(edit);
+                    if let Ok(layout)=super::studio_design::lire(&source) {
+                        let (scale,ox,oy)=geometry(hwnd,&layout);
+                        let x=(((mouse_x-ox-dx) as f64/scale).round() as i32).clamp(0,32767) as u32;
+                        let y=(((mouse_y-oy-dy) as f64/scale).round() as i32).clamp(0,32767) as u32;
+                        if layout.elements.get(index).map(|e|(e.x,e.y)) != Some((x,y)) {
+                            match super::studio_design::deplacer(&source,index,x,y) { Ok(out)=>replace_source(edit,&out), Err(e)=>alert(parent,&e) }
+                        }
+                    }
+                }
+            }
+            return 0;
+        }
+        if msg == WM_MOUSEMOVE && state(|s|s.design.drag.is_some()).unwrap_or(false) { return 0; }
+        if old != 0 { CallWindowProcW(old,hwnd,msg,w,l) } else { DefWindowProcW(hwnd,msg,w,l) }
+    }
     unsafe extern "system" fn edit_proc(hwnd: Handle,msg:u32,w:Wparam,l:Lparam)->Resultat {
         let old=state(|s|s.old_edit_proc).unwrap_or(0);
         if msg == WM_GETDLGCODE { return 0x0004 | 0x0002; }
@@ -429,7 +589,7 @@ mod windows {
     unsafe extern "system" fn proc(hwnd: Handle,msg:u32,w:Wparam,l:Lparam)->Resultat {
         match msg {
             WM_GETMINMAXINFO => { if l != 0 { let info=&mut *(l as *mut MinMaxInfo); info.min_track.x=800; info.min_track.y=640; } return 0; }
-            WM_DRAWITEM => { if l != 0 { let item=&mut *(l as *mut DrawItem); if item.control_type == 4 { draw_button(item); return 1; } } }
+            WM_DRAWITEM => { if l != 0 { let item=&mut *(l as *mut DrawItem); if item.control_id as usize == ID_CANVAS { draw_canvas(item); return 1; } if item.control_type == 4 { draw_button(item); return 1; } } }
             WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
                 if let Some((edit,list,search,detail,log,status,guide,title,subtitle,library_label,editor_label,log_label,bg,panel,editor)) = state(|s| (s.edit,s.list,s.search,s.detail,s.log,s.status,s.guide,s.title,s.subtitle,s.library_label,s.editor_label,s.log_label,s.theme.background,s.theme.panel,s.theme.editor)) {
                     let target=l as Handle; let dc=w as Handle;
@@ -446,6 +606,7 @@ mod windows {
             WM_COMMAND => {
                 let id=w & 0xffff; let notification=(w >> 16) & 0xffff;
                 match id {
+                    ID_VIEW_CODE => design_view(false), ID_VIEW_DESIGN => design_view(true), ID_DESIGN_ADD => design_add(), ID_DESIGN_APPLY => design_apply(false), ID_DESIGN_APPLY_STYLE => design_apply(true),
                     ID_NEW => new_file(), ID_OPEN => open(), ID_SAVE => { save(); },
                     ID_CHECK => start_task("check"), ID_BUILD => start_task("build"), ID_RUN => start_task("run"),
                     ID_ENV => { refresh(); }, ID_INSTALL => install_compiler(),
@@ -487,6 +648,23 @@ mod windows {
         if hwnd==0 { return; }
         let buttons: Vec<Handle> = [(ID_NEW,"Nouveau"),(ID_OPEN,"Ouvrir"),(ID_SAVE,"Enregistrer"),(ID_CHECK,"Vérifier"),(ID_BUILD,"Compiler"),(ID_RUN,"Lancer"),(ID_FOLDER,"Dossier"),(ID_ENV,"Environnement"),(ID_INSTALL,"Installer TCC"),(ID_ASSOCIER,"Associer les fichiers .vx")].iter().map(|(id,title)|control(instance,hwnd,"BUTTON",title,BS_OWNERDRAW,*id)).collect();
         let edit=control(instance,hwnd,"EDIT","",WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN,ID_EDIT);
+        SendMessageW(edit,EM_SETLIMITTEXT,2_000_000,0);
+        let code_tab=control(instance,hwnd,"BUTTON","Code",BS_OWNERDRAW,ID_VIEW_CODE);
+        let visual_tab=control(instance,hwnd,"BUTTON","Interface",BS_OWNERDRAW,ID_VIEW_DESIGN);
+        let canvas=control(instance,hwnd,"BUTTON","",BS_OWNERDRAW,ID_CANVAS);
+        let kinds=control(instance,hwnd,"COMBOBOX","",0x0003|WS_VSCROLL,ID_DESIGN_TYPE);
+        let styles=control(instance,hwnd,"COMBOBOX","",0x0003|WS_VSCROLL,ID_DESIGN_STYLE);
+        let add=control(instance,hwnd,"BUTTON","Ajouter",BS_OWNERDRAW,ID_DESIGN_ADD);
+        let text=control(instance,hwnd,"EDIT","",WS_BORDER,ID_DESIGN_TEXT);
+        let size=control(instance,hwnd,"EDIT","",WS_BORDER,ID_DESIGN_SIZE);
+        let apply=control(instance,hwnd,"BUTTON","Appliquer",BS_OWNERDRAW,ID_DESIGN_APPLY);
+        let apply_style=control(instance,hwnd,"BUTTON","Style",BS_OWNERDRAW,ID_DESIGN_APPLY_STYLE);
+        SendMessageW(text,EM_SETCUEBANNER,0,wide("Texte / indication").as_ptr() as isize);
+        SendMessageW(size,EM_SETCUEBANNER,0,wide("Taille").as_ptr() as isize);
+        let help=control(instance,hwnd,"STATIC","Cliquez le fond pour la fenêtre ; glissez un contrôle. Style remplace ses styles.",0,306);
+        for kind in super::studio_design::TYPES { SendMessageW(kinds,CB_ADDSTRING,0,wide(kind).as_ptr() as isize); }
+        for style in super::studio_design::STYLES { SendMessageW(styles,CB_ADDSTRING,0,wide(style).as_ptr() as isize); }
+        SendMessageW(kinds,CB_SETCURSEL,0,0); SendMessageW(styles,CB_SETCURSEL,0,0);
         let list=control(instance,hwnd,"LISTBOX","",WS_BORDER|WS_VSCROLL|1,ID_SNIPPETS);
         let search=control(instance,hwnd,"EDIT","",WS_BORDER,ID_SEARCH);
         SendMessageW(search,EM_SETCUEBANNER,0,wide("Rechercher un modèle...").as_ptr() as isize);
@@ -501,14 +679,16 @@ mod windows {
         let editor_label=control(instance,hwnd,"STATIC","ÉDITEUR",0,108);
         let log_label=control(instance,hwnd,"STATIC","SORTIE",0,109);
         for button in &buttons { SendMessageW(*button,WM_SETFONT,font_ui as usize,1); }
+        for control in [code_tab,visual_tab,kinds,styles,add,help,text,size,apply,apply_style] { SendMessageW(control,WM_SETFONT,font_ui as usize,1); }
         SendMessageW(insert,WM_SETFONT,font_ui as usize,1);
         for control in [list,search,detail,guide,status,subtitle] { SendMessageW(control,WM_SETFONT,font_ui as usize,1); }
         for control in [edit,log] { SendMessageW(control,WM_SETFONT,font_code as usize,1); }
         SendMessageW(title,WM_SETFONT,font_title as usize,1);
         for control in [library_label,editor_label,log_label] { SendMessageW(control,WM_SETFONT,font_section as usize,1); }
         let (sender,receiver)=mpsc::channel();
-        STATE.with(|s| *s.borrow_mut()=Some(State { hwnd,edit,list,search,detail,insert,visible:Vec::new(),log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons,theme:Theme { background,panel,editor,font_ui },old_edit_proc:0,path:None,busy:false,sender,receiver }));
+        STATE.with(|s| *s.borrow_mut()=Some(State { design: Design { code_tab,visual_tab,canvas,kinds,styles,add,help,text,size,apply,apply_style,active:false,selected:None,drag:None,old_proc:0 }, hwnd,edit,list,search,detail,insert,visible:Vec::new(),log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons,theme:Theme { background,panel,editor,font_ui },old_edit_proc:0,path:None,busy:false,sender,receiver }));
         let old=SetWindowLongPtrW(edit,-4,edit_proc as *const () as isize); change(|s|s.old_edit_proc=old);
+        let old_canvas=SetWindowLongPtrW(canvas,-4,canvas_proc as *const () as isize); change(|s|s.design.old_proc=old_canvas);
         if let Some(arg) = env::args_os().nth(1) {
             if !arg.is_empty() {
                 let path = PathBuf::from(arg);
@@ -524,7 +704,8 @@ mod windows {
                 let ctrl = GetKeyState(0x11) < 0; let shift = GetKeyState(0x10) < 0; let alt = GetKeyState(0x12) < 0;
                 if !shift && !alt {
                     if ctrl && msg.wparam == 0x41 {
-                        let target=if msg.hwnd == search || msg.hwnd == detail || msg.hwnd == log { msg.hwnd } else { edit };
+                        let fields=state(|s|(s.design.text,s.design.size)).unwrap_or((0,0));
+                        let target=if msg.hwnd == search || msg.hwnd == detail || msg.hwnd == log || msg.hwnd == fields.0 || msg.hwnd == fields.1 { msg.hwnd } else { edit };
                         SendMessageW(target,EM_SETSEL,0,-1); SetFocus(target); continue;
                     }
                     let command = if ctrl { match msg.wparam { 0x53 => ID_SAVE, 0x4f => ID_OPEN, 0x4e => ID_NEW, 0x42 => ID_BUILD, _ => 0 } } else if msg.wparam == 0x74 { ID_RUN } else { 0 };

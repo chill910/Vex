@@ -64,6 +64,12 @@ vex build .\examples\bonjour.vx
 
 Ouvrez Studio depuis un raccourci ou avec `vex_studio`. Recherchez un modèle dans la bibliothèque et sélectionnez-le pour voir son aperçu et son contexte. Cliquez sur **Insérer le modèle** ou double-cliquez : un fragment s'insère sur une ligne vide ou remplace une sélection ; un projet complet exige un document vide. Adaptez les noms et l'indentation à votre programme.
 
+### Construire une interface
+
+Cliquez sur **Interface** à côté de **Code**. Choisissez un type de contrôle et un des styles proposés, puis cliquez sur **Ajouter**. Dans un document vide, cette action crée aussi une fenêtre. Sélectionnez un élément dans l'aperçu et faites-le glisser pour modifier ses coordonnées ; le code est mis à jour immédiatement. Pour un élément sélectionné, modifiez son texte ou sa taille puis cliquez sur **Appliquer**. Cliquez sur le fond de l’aperçu pour modifier le titre et la taille de la fenêtre. Le bouton **Style** remplace les styles existants de cet élément par le style choisi ; **Standard** les supprime. Les cases, listes déroulantes et checklists n'acceptent pas de style personnalisé : le style choisi n'est pas appliqué à leur création.
+
+L'aperçu est schématique : il n'exécute pas les actions et ne reproduit pas parfaitement les contrôles, polices ou bordures Windows. Les champs texte et taille laissés vides ne modifient pas ces propriétés. Les boutons et textes ont une taille fixe dans leur déclaration ; leurs actions, les événements et les autres propriétés restent à modifier dans **Code**. Les projets utilisant `import` ne sont pas modifiés par le constructeur. Il ne crée pas de véritables menus Windows, qui ne sont pas encore pris en charge par le langage.
+
 Les boutons **Vérifier**, **Compiler** et **Lancer** enregistrent d'abord le document et affichent les messages dans la sortie. L'éditeur indique les modifications non enregistrées. Raccourcis : Ctrl+S pour enregistrer, Ctrl+O pour ouvrir, Ctrl+N pour créer, Ctrl+B pour compiler, F5 pour lancer et Ctrl+A pour tout sélectionner. L'indentation se fait avec des espaces.
 
 ## Apprendre et utiliser une IA
@@ -73,7 +79,7 @@ Les boutons **Vérifier**, **Compiler** et **Lancer** enregistrent d'abord le do
 - [Skill pour assistants IA](UTILISER_SKILL_IA.md) : utilisation avec des clients compatibles Claude, Gemini et d'autres assistants.
 - `examples/` : exemples de programmes Vex complets.
 
-Les applications générées utilisent actuellement des API Windows ANSI : l'affichage des caractères non ASCII dépend de la page de codes. Les fonctions `task`, les listes générales, JSON, HTTP et canvas ne sont pas encore implémentés ; `list` et `checklist` sont des contrôles graphiques. Voir `examples/checklist.vx` pour les cases à cocher.
+Les applications générées utilisent actuellement des API Windows ANSI : l'affichage des caractères non ASCII dépend de la page de codes. Les fonctions `task`, les listes générales, JSON, HTTP et canvas ne sont pas encore implémentés ; `list` et `checklist` sont des contrôles graphiques. Voir `examples/checklist.vx` pour les cases à cocher et `examples/taskflow_checklist.vx` pour leur sauvegarde.
 
 ## Tests et sécurité
 
