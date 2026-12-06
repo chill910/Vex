@@ -46,13 +46,17 @@ En l'absence d'outil C, ce script utilise `install.ps1 -CompilerOnly` pour insta
 
 ### Installer Vex Studio depuis un clone
 
-Sur Windows, dans le dépôt cloné, avec Rust installé pour la compilation locale :
+Sur Windows, installez d'abord Git et Rust (avec Cargo), puis ouvrez PowerShell dans le dossier où vous souhaitez placer Vex. Le dépôt étant privé, votre accès GitHub doit être autorisé dans votre environnement Git.
+
+Pour cloner la branche qui contient Vex Studio et l'installer :
 
 ```powershell
+git clone --branch arena/9d14dd28-vex https://github.com/chill910/Vex.git
+Set-Location Vex
 .\install.ps1 -Local
 ```
 
-Cette commande compile `vex.exe` et `vex_studio.exe`, les copie dans `%LOCALAPPDATA%\Vex\bin` et crée des raccourcis sur le Bureau et dans le menu Démarrer. Si aucun compilateur C n'est trouvé, elle tente d'installer TCC. Le lancement direct après compilation est aussi possible : `.\target\release\vex_studio.exe`.
+La branche `arena/9d14dd28-vex` contient les changements de Vex Studio tant qu'ils ne sont pas fusionnés dans `main`. La commande d'installation compile `vex.exe` et `vex_studio.exe`, les copie dans `%LOCALAPPDATA%\Vex\bin` et crée des raccourcis sur le Bureau et dans le menu Démarrer. Si aucun compilateur C n'est trouvé, elle tente d'installer TCC. Le lancement direct après compilation est aussi possible : `.\target\release\vex_studio.exe`.
 
 ### Installer depuis une release accessible
 
