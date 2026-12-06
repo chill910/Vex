@@ -6,7 +6,7 @@ using System.Text;
 using System.Runtime.InteropServices;
 public static class VexWin32 {
     [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
-    public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string text);
+    public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, IntPtr text);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)]
     public static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)]
@@ -28,7 +28,7 @@ function Controle([IntPtr]$Parent, [string]$Classe, [string]$Titre) {
     $handle = [IntPtr]::Zero
     $textes = @()
     while ($true) {
-        $handle = [VexWin32]::FindWindowEx($Parent, $handle, $Classe, $null)
+        $handle = [VexWin32]::FindWindowEx($Parent, $handle, $Classe, [IntPtr]::Zero)
         if ($handle -eq [IntPtr]::Zero) { throw "Controle introuvable : $Classe / $Titre ; textes observes : $($textes -join ' | ')" }
         $texteObserve = Texte $handle
         $textes += "[$texteObserve]"
