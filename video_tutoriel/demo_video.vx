@@ -1,5 +1,0 @@
-window "Vex Demo" size 400x200 light
-    text "Entrez votre nom" at 20, 20
-    input username "Votre nom" at 20, 55 width 220
-    button "Saluer" at 250, 55
-        popup "Bienvenue" "Bonjour, {username} !"
