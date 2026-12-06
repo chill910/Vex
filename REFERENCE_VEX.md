@@ -77,7 +77,7 @@ Les actions s'utilisent sous un bouton ou un événement, et peuvent être imbri
 
 Dans les actions, `selected_text of elements` est une expression texte et `selected_index of elements` une expression numérique pour une `list` ou une `checklist`. Sans sélection, elles valent respectivement `""` et `-1`. `count of elements` renvoie le nombre de lignes. `is_checked(taches, 2)` retourne un booléen pour une `checklist`. Les indices commencent à **0** ; un indice non entier, négatif ou hors plage renvoie `false` pour `is_checked`.
 
-Les instructions suivantes acceptent un indice littéral ou une variable numérique :
+Les instructions suivantes acceptent un indice numérique écrit en un seul élément (par exemple `2`) ou une variable numérique. Un littéral négatif comme `-1` n'est pas accepté directement dans ces instructions : utilisez une variable si nécessaire.
 
 - `set item 2 of elements to "Bonjour {nom}"` remplace le texte d'une ligne sans changer son état coché ou sa sélection.
 - `insert "Urgent" at 1 into list elements` insère une ligne dans une liste ; remplacer `list` par `checklist` pour une checklist. La forme `insert "Urgent" checked at 1 into checklist taches` insère une case déjà cochée. L'indice peut être égal au nombre de lignes pour ajouter à la fin.

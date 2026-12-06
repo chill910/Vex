@@ -1248,7 +1248,7 @@ fn main_impl() -> Result<(),String> {
     let p = parse(&lines)?; let c = generate(&p)?;
     if mode == "check" { println!("Syntaxe valide."); return Ok(()); }
     let output = if mode == "run" { let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos(); env::temp_dir().join(format!("vex-{}-{stamp}.exe",std::process::id())) } else if let Some(dir)=out_dir {
-        let name=path.file_stem().ok_or("nom de source invalide")?; dir.join(name).with_extension("exe")
+        let name=path.file_name().ok_or("nom de source invalide")?; dir.join(name).with_extension("exe")
     } else { path.with_extension("exe") };
     if let (Ok(source),Ok(destination))=(fs::canonicalize(path),fs::canonicalize(&output)) { if source==destination { return Err("la sortie ne peut pas écraser la source".into()); } }
     compile(&c,&output)?;
