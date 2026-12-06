@@ -45,7 +45,7 @@ try {
     Clic $visuel
     if (-not [InterfaceTest]::IsWindowVisible($canvas) -or [InterfaceTest]::IsWindowVisible($edit)) { throw 'Onglet graphique non visible.' }
     $r = [InterfaceTest+Rect]::new(); [void][InterfaceTest]::GetClientRect($canvas, [ref]$r)
-    $scale = [Math]::Min(1, [Math]::Min(($r.Right - 24) / 500, ($r.Bottom - 24) / 300))
+    $scale = [Math]::Min(1.0, [Math]::Min(($r.Right - 24) / 500.0, ($r.Bottom - 24) / 300.0))
     $x = 12 + [int][Math]::Floor(22 * $scale); $y = 12 + [int][Math]::Floor(22 * $scale)
     [void][InterfaceTest]::SendMessageW($canvas, 0x0201, [IntPtr]1, (Position $x $y))
     [void][InterfaceTest]::SendMessageW($canvas, 0x0202, [IntPtr]::Zero, (Position ($x+20) ($y+10)))
