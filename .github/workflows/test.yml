@@ -66,7 +66,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             cargo build --release --locked
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            & .\install.ps1 -Local
+            try { & .\install.ps1 -Local } catch { Write-Output "::error::$($_.Exception.Message)"; throw }
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally { $env:Path = $originalPath }
           $studio = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.exe'

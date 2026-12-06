@@ -33,7 +33,7 @@ function Install-TinyCC {
     }
 }
 
-if (([int]$CompilerOnly + [int]$Local + [int](-not [string]::IsNullOrWhiteSpace($Bundle))) -gt 1) { throw 'Choisissez une seule option : CompilerOnly, Local ou Bundle.' }
+if (($CompilerOnly -and $Local) -or ($Bundle -and ($CompilerOnly -or $Local))) { throw 'Choisissez une seule option : CompilerOnly, Local ou Bundle.' }
 if ($CompilerOnly) { Install-TinyCC; return }
 if ($Bundle) {
     $Bundle = (Resolve-Path -LiteralPath $Bundle).ProviderPath
