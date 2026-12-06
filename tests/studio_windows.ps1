@@ -46,7 +46,7 @@ function Lancer-Studio([string]$Argument, [string]$Attendu, [bool]$Reparer) {
                 $key = Get-Item -LiteralPath 'HKCU:\Software\Classes\.vx' -ErrorAction SilentlyContinue
                 $value = if ($key) { $key.GetValue('') } else { '' }
             } while ($value -ne 'Vex.SourceFile' -and [DateTime]::UtcNow -lt $deadline)
-            if ($value -ne 'Vex.SourceFile') { throw 'Reparation de l’association impossible.' }
+            if ($value -ne 'Vex.SourceFile') { throw "Reparation de l’association impossible." }
             $dialog = [StudioTest]::FindWindowExW($p.MainWindowHandle, [IntPtr]::Zero, '#32770', [IntPtr]::Zero)
             if ($dialog -ne [IntPtr]::Zero) { [void][StudioTest]::PostMessageW($dialog, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
         }
