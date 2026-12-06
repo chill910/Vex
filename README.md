@@ -204,3 +204,5 @@ Dans une application Vex, `examples/raccourcis.vx` montre `on key "Escape"`, `on
 ### Archive Windows autonome
 
 Les publications par tag créent `Vex-Windows.zip`, contenant les exécutables, leur icône, les exemples, l'installateur et une distribution tierce de TCC vérifiée par SHA-256 lors de la création de l'archive. Après extraction, lancez `Installer Vex.cmd` : l'installation ne nécessite ni Rust ni téléchargement supplémentaire. Les exemples déjà présents dans le profil ne sont pas écrasés. Les signatures Authenticode des exécutables restent optionnelles et nécessitent le certificat configuré dans les secrets de publication ; l'installation ne crée ni ne rend automatiquement fiable un certificat local.
+
+`collides(x1, y1, w1, h1, x2, y2, w2, h2)` teste le chevauchement strict de deux rectangles de dimensions positives : des rectangles qui se touchent seulement par un bord ne se chevauchent pas. Dans un événement, `beep 440, 100` émet un son système de 440 Hz pendant 100 ms ; cet appel bloque le thread de l'interface pendant sa durée. Les valeurs hors de 37–32767 Hz ou de 1–60000 ms sont ignorées.

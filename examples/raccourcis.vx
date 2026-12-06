@@ -11,3 +11,6 @@ window "Raccourcis" size 480x260 light
         resize message to 320x30
     on shortcut "Ctrl+S"
         set text of message to "Bonjour {nom}"
+    on shortcut "Ctrl+F1"
+        if collides(0, 0, 20, 20, 10, 10, 5, 5)
+            beep 440, 100

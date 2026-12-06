@@ -114,7 +114,7 @@ fn shortcut(value: &str, require_modifier: bool) -> Result<(u32,u8),String> {
     Ok((key.ok_or("touche manquante")?,modifiers))
 }
 #[derive(Debug)]
-enum Action { Move(String,u32,u32), Resize(String,u32,u32), SetText(String,String), Visible(String,bool), Enabled(String,bool), EditFile(bool,String,Option<String>), WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
+enum Action { Beep(Vec<String>,Vec<String>), Move(String,u32,u32), Resize(String,u32,u32), SetText(String,String), Visible(String,bool), Enabled(String,bool), EditFile(bool,String,Option<String>), WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
 #[derive(Debug)]
 enum Control {
     Variable(String,Vec<String>),
@@ -164,6 +164,11 @@ fn parse_action_block(lines: &[Line], index: &mut usize, indent: usize) -> Resul
             "while" if w.len() >= 2 => Action::While(w[1..].to_vec(),nested_actions(lines,index,line)?),
             "repeat" if w.len() >= 3 && w.last().map(String::as_str) == Some("times") => Action::Repeat(w[1..w.len()-1].to_vec(),nested_actions(lines,index,line)?),
             "set" if w.len() >= 4 && w[2] == "=" => Action::Assign(w[1].clone(),w[3..].to_vec()),
+            "beep" if w.len() >= 4 => {
+                let comma=w.iter().position(|v|v==",").ok_or_else(||err(line,"virgule attendue pour beep"))?;
+                if comma<=1 || comma+1>=w.len() { return Err(err(line,"fréquence et durée attendues")); }
+                Action::Beep(w[1..comma].to_vec(),w[comma+1..].to_vec())
+            }
             "popup" if w.len()==3 => Action::Popup(literal(line,&w[1])?.into(),literal(line,&w[2])?.into()),
             "clear" if w.len()==3 && w[1]=="input" => Action::Clear(w[2].clone()),
             "set" if w.len()==6 && w[1]=="text" && w[2]=="of" && w[4]=="to" => Action::SetText(w[3].clone(),literal(line,&w[5])?.into()),
@@ -330,6 +335,7 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
 }
 fn validate_actions(list: &[Action], variables: &HashMap<String,Type>, inputs: &HashSet<String>, checkboxes: &HashSet<String>, dropdowns: &HashSet<String>, lists: &HashSet<String>, ui_names: &HashSet<String>, text_targets: &HashSet<String>, in_close: bool) -> Result<(),String> {
     for action in list { match action {
+        Action::Beep(freq,duration) => { if expressions::parse(freq,variables)?.kind != Type::Nombre || expressions::parse(duration,variables)?.kind != Type::Nombre { return Err("beep attend une fréquence et une durée numériques".into()); } },
         Action::EditFile(_,name,_) => if !inputs.contains(name) { return Err(format!("champ inconnu : {name}")); },
         Action::WriteFile(_,_,content) => { if expressions::parse(content,variables)?.kind != Type::Texte { return Err("le contenu du fichier doit être un texte".into()); } },
         Action::If(branches,otherwise) => {
@@ -425,6 +431,10 @@ fn emit_actions(c: &mut String, list: &[Action], inputs: &HashSet<String>, varia
             c.push_str("} }\n");
         }
         Action::Assign(name,words) => emit_assignment(c,name,words,variables)?,
+        Action::Beep(freq,duration) => {
+            let freq=expressions::parse(freq,variables)?.c; let duration=expressions::parse(duration,variables)?.c;
+            c.push_str(&format!("{{ double f = {freq}, d = {duration}; if (f >= 37 && f <= 32767 && d > 0 && d <= 60000) Beep((DWORD)f, (DWORD)d); }}\n"));
+        }
         Action::Popup(title,msg) => {
             c.push_str("{ char title[4096] = {0}, message[4096] = {0}, value[2048];\n");
             for (target, source) in [("title", title),("message",msg)] {
@@ -911,6 +921,13 @@ mod tests {
         assert!(parse(&[lines[0].clone(),line(4,"on key \"Escape\""),line(4,"on key \"Esc\"")]).is_err());
         assert!(parse(&[lines[0].clone(),line(4,"on start"),line(8,"move absent to 1, 2")]).is_err());
         assert!(parse(&[lines[0].clone(),line(4,"text t \"x\" at 0, 0"),line(4,"on start"),line(8,"resize t to 0x5")]).is_err());
+    }
+    #[test] fn collisions_et_bip() {
+        let lines=[line(0,"window \"X\" size 400x200 light"),line(4,"on start"),line(8,"if collides(0, 0, 20, 20, 10, 10, 5, 5)"),line(12,"beep 440, 100")];
+        let code=generate(&parse(&lines).unwrap()).unwrap(); assert!(code.contains("Beep((DWORD)f, (DWORD)d)"));
+        assert!(code.contains(" > 0 &&"));
+        assert!(parse(&[lines[0].clone(),line(4,"on start"),line(8,"if collides(1, 2)"),line(12,"close")]).is_err());
+        assert!(parse(&[lines[0].clone(),line(4,"on start"),line(8,"beep true, 100")]).is_err());
     }
     #[test] fn echappement_c() { assert_eq!(cstr("é\""), "\"\\303\\251\\\"\""); }
 }
