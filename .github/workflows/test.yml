@@ -21,7 +21,7 @@ jobs:
       - name: Compiler les applications exemples
         shell: pwsh
         run: |
-          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx', 'examples/texte_dynamique.vx')) {
+          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx', 'examples/texte_dynamique.vx', 'examples/raccourcis.vx')) {
             & .\target\release\vex.exe build $source
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             if (-not (Test-Path ([IO.Path]::ChangeExtension($source, '.exe')))) { throw "Exécutable absent : $source" }
@@ -30,6 +30,11 @@ jobs:
         shell: pwsh
         run: |
           try { .\tests\smoke_controles.ps1 -Executable .\examples\texte_dynamique.exe }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+      - name: Vérifier les événements clavier
+        shell: pwsh
+        run: |
+          try { .\tests\raccourcis_windows.ps1 -Executable .\examples\raccourcis.exe }
           catch { Write-Output "::error::$($_.Exception.Message)"; throw }
       - name: Démarrer le gestionnaire de tâches
         shell: pwsh
@@ -92,4 +97,9 @@ jobs:
         run: |
           $studio = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.exe'
           try { .\tests\studio_windows.ps1 -Studio $studio }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+      - name: Vérifier l'installation du paquet autonome
+        shell: pwsh
+        run: |
+          try { .\tests\install_bundle.ps1 }
           catch { Write-Output "::error::$($_.Exception.Message)"; throw }

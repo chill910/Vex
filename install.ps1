@@ -1,6 +1,7 @@
 param(
     [switch]$CompilerOnly,
-    [switch]$Local
+    [switch]$Local,
+    [string]$Bundle
 )
 $ErrorActionPreference = 'Stop'
 if (-not $env:LOCALAPPDATA) { throw 'LOCALAPPDATA est indisponible : Windows est requis.' }
@@ -32,8 +33,19 @@ function Install-TinyCC {
     }
 }
 
-if ($CompilerOnly -and $Local) { throw 'Les options CompilerOnly et Local ne peuvent pas etre combinees.' }
+if (([int]$CompilerOnly + [int]$Local + [int](-not [string]::IsNullOrWhiteSpace($Bundle))) -gt 1) { throw 'Choisissez une seule option : CompilerOnly, Local ou Bundle.' }
 if ($CompilerOnly) { Install-TinyCC; return }
+if ($Bundle) {
+    $Bundle = (Resolve-Path -LiteralPath $Bundle).ProviderPath
+    foreach ($relative in @('bin\vex.exe', 'bin\vex_studio.exe', 'bin\vex_studio.ico', 'tcc\tcc.exe', 'examples')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Bundle $relative))) { throw "Archive Vex incomplete : $relative" }
+    }
+    if (-not (Test-Path -LiteralPath $tccExe -PathType Leaf)) {
+        if (Test-Path -LiteralPath $tccDir) { throw "Le dossier $tccDir existe sans tcc.exe ; corrigez-le avant de recommencer." }
+        New-Item -ItemType Directory -Force -Path $root | Out-Null
+        Copy-Item -LiteralPath (Join-Path $Bundle 'tcc') -Destination $tccDir -Recurse
+    }
+}
 $availableC = Test-Path -LiteralPath $tccExe -PathType Leaf
 foreach ($name in @('tcc', 'zig', 'gcc', 'cl')) {
     if (Get-Command $name -CommandType Application -ErrorAction SilentlyContinue) { $availableC = $true; break }
@@ -41,7 +53,15 @@ foreach ($name in @('tcc', 'zig', 'gcc', 'cl')) {
 if (-not $availableC) { Install-TinyCC }
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
 $names = @('vex.exe', 'vex_studio.exe', 'vex_studio.ico')
-if ($Local) {
+if ($Bundle) {
+    foreach ($name in $names) { Copy-Item -LiteralPath (Join-Path $Bundle ("bin\" + $name)) -Destination (Join-Path $binDir $name) -Force }
+    $examplesDir = Join-Path $root 'examples'
+    New-Item -ItemType Directory -Force -Path $examplesDir | Out-Null
+    Get-ChildItem -LiteralPath (Join-Path $Bundle 'examples') -File -Filter '*.vx' | ForEach-Object {
+        $destination = Join-Path $examplesDir $_.Name
+        if (-not (Test-Path -LiteralPath $destination)) { Copy-Item -LiteralPath $_.FullName -Destination $destination }
+    }
+} elseif ($Local) {
     if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) { throw 'Cargo est requis pour compiler depuis un clone local.' }
     if (-not $PSScriptRoot -or -not (Test-Path (Join-Path $PSScriptRoot 'Cargo.toml'))) { throw 'Utilisez -Local depuis le fichier install.ps1 du depot clone.' }
     Push-Location $PSScriptRoot

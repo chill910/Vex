@@ -54,6 +54,8 @@ mod windows {
     const WM_GETDLGCODE: u32 = 0x0087;
     const WM_CHAR: u32 = 0x0102;
     const WM_KEYUP: u32 = 0x0101;
+    const WM_KEYDOWN: u32 = 0x0100;
+    const EM_SETSEL: u32 = 0x00b1;
     const WM_DRAWITEM: u32 = 0x002b;
     const WM_CTLCOLORSTATIC: u32 = 0x0138;
     const WM_CTLCOLOREDIT: u32 = 0x0133;
@@ -140,6 +142,8 @@ mod windows {
         fn MessageBoxW(hwnd: Handle, text: *const u16, title: *const u16, kind: u32) -> i32;
         fn SetTimer(hwnd: Handle, id: usize, ms: u32, callback: usize) -> usize;
         fn SetFocus(hwnd: Handle) -> Handle;
+        fn IsChild(parent: Handle, child: Handle) -> i32;
+        fn GetKeyState(key: i32) -> i16;
         fn DrawTextW(dc: Handle, text: *const u16, length: i32, rect: *mut Rect, format: u32) -> i32;
         fn DrawFocusRect(dc: Handle, rect: *const Rect) -> i32;
     }
@@ -450,7 +454,18 @@ mod windows {
             }
         }
         layout(hwnd); refresh(); SetTimer(hwnd,1,150,0); ShowWindow(hwnd,1); UpdateWindow(hwnd);
-        let mut msg:Message=std::mem::zeroed(); while GetMessageW(&mut msg,0,0,0)>0 { TranslateMessage(&msg); DispatchMessageW(&msg); }
+        let mut msg:Message=std::mem::zeroed();
+        while GetMessageW(&mut msg,0,0,0)>0 {
+            if msg.message == WM_KEYDOWN && (msg.hwnd == hwnd || IsChild(hwnd,msg.hwnd) != 0) {
+                let ctrl = GetKeyState(0x11) < 0; let shift = GetKeyState(0x10) < 0; let alt = GetKeyState(0x12) < 0;
+                if !shift && !alt {
+                    if ctrl && msg.wparam == 0x41 { SendMessageW(edit,EM_SETSEL,0,-1); SetFocus(edit); continue; }
+                    let command = if ctrl { match msg.wparam { 0x53 => ID_SAVE, 0x4f => ID_OPEN, 0x4e => ID_NEW, 0x42 => ID_BUILD, _ => 0 } } else if msg.wparam == 0x74 { ID_RUN } else { 0 };
+                    if command != 0 { if (msg.lparam as usize & (1 << 30)) == 0 { SendMessageW(hwnd,WM_COMMAND,command,0); } continue; }
+                }
+            }
+            TranslateMessage(&msg); DispatchMessageW(&msg);
+        }
         for object in [background,panel,editor,font_ui,font_code,font_title,font_section] { if object != 0 { DeleteObject(object); } }
     } }
 }

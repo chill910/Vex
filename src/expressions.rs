@@ -63,6 +63,15 @@ impl Parser<'_> {
     fn primary(&mut self) -> Result<Expression, String> {
         let word = self.words.get(self.pos).ok_or("expression incomplète")?;
         self.pos += 1;
+        if word == "key_down" {
+            if self.words.get(self.pos).map(String::as_str) != Some("(") { return Err("parenthèse ouvrante attendue après key_down".into()); }
+            self.pos += 1;
+            let key = self.words.get(self.pos).and_then(|v| v.strip_prefix('"')).and_then(crate::key_code).ok_or("touche key_down invalide")?;
+            self.pos += 1;
+            if self.words.get(self.pos).map(String::as_str) != Some(")") { return Err("parenthèse fermante attendue après key_down".into()); }
+            self.pos += 1;
+            return Ok(Expression { kind: Type::Booleen, c: format!("((GetAsyncKeyState({key}) & 0x8000) != 0)") });
+        }
         if word == "(" {
             let result = self.expression(0)?;
             if self.words.get(self.pos).map(String::as_str) != Some(")") { return Err("parenthèse fermante attendue".into()); }

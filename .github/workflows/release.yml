@@ -17,7 +17,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --release --locked --bins
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($source in @('examples/task_manager.vx', 'examples/compteur.vx', 'examples/conditions.vx', 'examples/notes.vx', 'examples/texte_dynamique.vx', 'video_tutoriel/demo_video.vx')) {
+          foreach ($source in @('examples/task_manager.vx', 'examples/compteur.vx', 'examples/conditions.vx', 'examples/notes.vx', 'examples/texte_dynamique.vx', 'examples/raccourcis.vx', 'video_tutoriel/demo_video.vx')) {
             & .\target\release\vex.exe check $source
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
@@ -45,8 +45,11 @@ jobs:
               if (Test-Path -LiteralPath $pfx) { Remove-Item -LiteralPath $pfx -Force }
             }
           }
+      - name: Préparer l’archive autonome
+        shell: pwsh
+        run: .\package_release.ps1 -Destination .\Vex-Windows.zip
       - name: Publier
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
-        run: gh release create "${{ github.ref_name }}" target/release/vex.exe target/release/vex_studio.exe assets/vex_studio.ico --generate-notes
+        run: gh release create "${{ github.ref_name }}" target/release/vex.exe target/release/vex_studio.exe assets/vex_studio.ico Vex-Windows.zip --generate-notes

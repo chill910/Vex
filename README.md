@@ -194,3 +194,13 @@ Les enregistrements, listes de données générales, fonctions, boucle `for`, co
 L'installation enregistre l'association `.vx` dans le profil Windows courant, sans droits administrateur. Double-cliquez sur un fichier `.vx` pour l'ouvrir dans Studio, ou utilisez le bouton **Associer les fichiers .vx** pour réparer l'association. Si Windows conserve une autre application choisie par défaut, sélectionnez Vex Studio dans les paramètres des applications par défaut. On peut aussi lancer Studio avec le chemin du fichier en argument ; un chemin vide ou invalide ouvre un éditeur vierge. Les fichiers ouverts doivent être encodés en UTF-8.
 
 L'icône est intégrée à l'exécutable à la compilation par `build.rs`, sans compilateur de ressources externe. La chaîne de compilation et l'éditeur de liens Windows restent nécessaires.
+
+### Raccourcis clavier et placement dynamique
+
+Dans Vex Studio : **Ctrl+A** sélectionne le texte de l'éditeur, **Ctrl+S** enregistre, **Ctrl+O** ouvre, **Ctrl+N** crée un document, **Ctrl+B** compile et **F5** lance le programme. Copier, coller, couper et annuler sont assurés par le contrôle d'édition Windows. Les commandes fonctionnent aussi lorsque l'éditeur a le focus.
+
+Dans une application Vex, `examples/raccourcis.vx` montre `on key "Escape"`, `on shortcut "Ctrl+S"`, `move message to 40, 25` et `resize message to 320x30`. Les touches prises en charge comprennent les lettres, chiffres, flèches, Espace, Échap, Entrée et F1 à F12. Les raccourcis acceptent les modificateurs `Ctrl`, `Shift` et `Alt`. Ils sont interceptés pour la fenêtre et ses contrôles : une touche capturée n'est pas transmise au champ qui possède le focus. `if key_down("Space")` teste l'état courant ; `every 16 ms` programme un minuteur Windows, sans garantie de cadence exacte. Les positions et tailles de `move` et `resize` sont actuellement des entiers littéraux ; le placement automatique de la barre d'état reprend au redimensionnement de la fenêtre.
+
+### Archive Windows autonome
+
+Les publications par tag créent `Vex-Windows.zip`, contenant les exécutables, leur icône, les exemples, l'installateur et une distribution tierce de TCC vérifiée par SHA-256 lors de la création de l'archive. Après extraction, lancez `Installer Vex.cmd` : l'installation ne nécessite ni Rust ni téléchargement supplémentaire. Les exemples déjà présents dans le profil ne sont pas écrasés. Les signatures Authenticode des exécutables restent optionnelles et nécessitent le certificat configuré dans les secrets de publication ; l'installation ne crée ni ne rend automatiquement fiable un certificat local.

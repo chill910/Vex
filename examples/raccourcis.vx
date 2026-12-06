@@ -1,0 +1,13 @@
+window "Raccourcis" size 480x260 light
+    text message "Appuyez sur Echap ou Ctrl+S" at 20, 20
+    input nom "Votre nom" at 20, 60 width 220
+    button bouton "Reinitialiser" at 20, 110
+        set text of message to "Appuyez sur Echap ou Ctrl+S"
+        move message to 20, 20
+        resize message to 300x24
+    on key "Escape"
+        set text of message to "Echap a ete presse"
+        move message to 40, 25
+        resize message to 320x30
+    on shortcut "Ctrl+S"
+        set text of message to "Bonjour {nom}"

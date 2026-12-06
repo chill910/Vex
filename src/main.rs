@@ -91,23 +91,45 @@ fn cstr(s: &str) -> String {
     for b in s.as_bytes() { match b { b'"' => out.push_str("\\\""), b'\\' => out.push_str("\\\\"), 32..=126 => out.push(*b as char), _ => out.push_str(&format!("\\{:03o}", b)) } }
     out.push('"'); out
 }
+fn key_code(name: &str) -> Option<u32> {
+    match name.to_ascii_lowercase().as_str() {
+        "left" => Some(0x25), "up" => Some(0x26), "right" => Some(0x27), "down" => Some(0x28),
+        "space" => Some(0x20), "escape" | "esc" => Some(0x1b), "enter" => Some(0x0d),
+        "tab" => Some(0x09), "delete" => Some(0x2e), "backspace" => Some(0x08),
+        key if key.len() == 1 && key.as_bytes()[0].is_ascii_alphanumeric() => Some(key.as_bytes()[0].to_ascii_uppercase() as u32),
+        key if key.starts_with('f') => key[1..].parse::<u32>().ok().filter(|n| (1..=12).contains(n)).map(|n| 0x6f+n),
+        _ => None,
+    }
+}
+fn shortcut(value: &str, require_modifier: bool) -> Result<(u32,u8),String> {
+    let mut modifiers=0u8; let mut key=None;
+    for part in value.split('+') {
+        let part=part.trim();
+        let flag=match part.to_ascii_lowercase().as_str() { "ctrl" | "control" => 1, "shift" => 2, "alt" => 4, _ => 0 };
+        if flag != 0 { if modifiers & flag != 0 { return Err("modificateur répété".into()); } modifiers |= flag; }
+        else if key.is_some() { return Err("une seule touche est attendue".into()); }
+        else { key=Some(key_code(part).ok_or_else(|| format!("touche inconnue : {part}"))?); }
+    }
+    if require_modifier && modifiers == 0 { return Err("un raccourci doit avoir au moins un modificateur".into()); }
+    Ok((key.ok_or("touche manquante")?,modifiers))
+}
 #[derive(Debug)]
-enum Action { SetText(String,String), Visible(String,bool), Enabled(String,bool), EditFile(bool,String,Option<String>), WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
+enum Action { Move(String,u32,u32), Resize(String,u32,u32), SetText(String,String), Visible(String,bool), Enabled(String,bool), EditFile(bool,String,Option<String>), WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
 #[derive(Debug)]
 enum Control {
     Variable(String,Vec<String>),
     Text(Option<String>,String,u32,u32), Input(String,String,u32,u32,u32), Textarea(String,u32,u32,u32,u32),
     Button(Option<String>,String,u32,u32,Vec<Action>), Checkbox(String,String,u32,u32,bool),
     Dropdown(String,Vec<String>,u32,u32,u32), List(String,u32,u32,u32,u32), Status(String),
-    Start(Vec<Action>), Timer(u32,bool,Vec<Action>), Close(Vec<Action>), Event(String,String,Vec<Action>),
+    Shortcut(u32,u8,Vec<Action>), Start(Vec<Action>), Timer(u32,bool,Vec<Action>), Close(Vec<Action>), Event(String,String,Vec<Action>),
 }
 #[derive(Debug)]
 struct Program { title: String, width: u32, height: u32, dark: bool, controls: Vec<Control>, variables: HashMap<String,Type> }
 fn actions(control: &Control) -> Option<&Vec<Action>> {
-    match control { Control::Button(_,_,_,_,a) | Control::Start(a) | Control::Timer(_,_,a) | Control::Close(a) | Control::Event(_,_,a) => Some(a), _ => None }
+    match control { Control::Button(_,_,_,_,a) | Control::Shortcut(_,_,a) | Control::Start(a) | Control::Timer(_,_,a) | Control::Close(a) | Control::Event(_,_,a) => Some(a), _ => None }
 }
 fn actions_mut(control: &mut Control) -> Option<&mut Vec<Action>> {
-    match control { Control::Button(_,_,_,_,a) | Control::Start(a) | Control::Timer(_,_,a) | Control::Close(a) | Control::Event(_,_,a) => Some(a), _ => None }
+    match control { Control::Button(_,_,_,_,a) | Control::Shortcut(_,_,a) | Control::Start(a) | Control::Timer(_,_,a) | Control::Close(a) | Control::Event(_,_,a) => Some(a), _ => None }
 }
 fn nested_actions(lines: &[Line], index: &mut usize, parent: &Line) -> Result<Vec<Action>, String> {
     let next = lines.get(*index).ok_or_else(|| err(parent,"bloc indenté attendu"))?;
@@ -145,6 +167,13 @@ fn parse_action_block(lines: &[Line], index: &mut usize, indent: usize) -> Resul
             "popup" if w.len()==3 => Action::Popup(literal(line,&w[1])?.into(),literal(line,&w[2])?.into()),
             "clear" if w.len()==3 && w[1]=="input" => Action::Clear(w[2].clone()),
             "set" if w.len()==6 && w[1]=="text" && w[2]=="of" && w[4]=="to" => Action::SetText(w[3].clone(),literal(line,&w[5])?.into()),
+            "move" if w.len()==6 && w[2]=="to" && w[4]=="," => Action::Move(w[1].clone(),number(line,&w[3])?,number(line,&w[5])?),
+            "resize" if w.len()==4 && w[2]=="to" => {
+                let (width,height)=w[3].split_once('x').ok_or_else(||err(line,"taille attendue sous la forme largeurxhauteur"))?;
+                let (width,height)=(number(line,width)?,number(line,height)?);
+                if width==0 || height==0 { return Err(err(line,"taille nulle interdite")); }
+                Action::Resize(w[1].clone(),width,height)
+            }
             "show" | "hide" if w.len()==2 => Action::Visible(w[1].clone(),w[0]=="show"),
             "enable" | "disable" if w.len()==2 => Action::Enabled(w[1].clone(),w[0]=="enable"),
             "close" if w.len()==1 => Action::Close,
@@ -248,8 +277,14 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
                     Control::Status(literal(line,&w[1])?.into())
                 }
                 "on" if w.len()==3 && ["change","select","double_click"].contains(&w[1].as_str()) => Control::Event(w[1].clone(),w[2].clone(),Vec::new()),
+                "on" if w.len()==3 && (w[1]=="key" || w[1]=="shortcut") => {
+                    let (key,mods)=shortcut(literal(line,&w[2])?, w[1]=="shortcut").map_err(|e|err(line,&e))?;
+                    if w[1]=="key" && mods != 0 { return Err(err(line,"on key attend une touche sans modificateur")); }
+                    Control::Shortcut(key,mods,Vec::new())
+                }
                 "on" if w.len()==2 && w[1]=="start" => { if has_start { return Err(err(line,"on start déjà déclaré")); } has_start=true; Control::Start(Vec::new()) }
                 "on" if w.len()==2 && w[1]=="close" => { if has_close { return Err(err(line,"on close déjà déclaré")); } has_close=true; Control::Close(Vec::new()) }
+                "every" if w.len()==3 && w[2]=="ms" => { let n=number(line,&w[1])?; if n==0 { return Err(err(line,"période nulle")); } Control::Timer(n,false,Vec::new()) }
                 "every" if w.len()==3 && w[2]=="seconds" => { let n=number(line,&w[1])?; if n==0 { return Err(err(line,"période nulle")); } Control::Timer(n * 1000,false,Vec::new()) }
                 "after" if w.len()==3 && w[2]=="ms" => { let n=number(line,&w[1])?; if n==0 { return Err(err(line,"période nulle")); } Control::Timer(n,true,Vec::new()) }
                 _ => return Err(err(line,"instruction de fenêtre inconnue ou mal formée")),
@@ -269,6 +304,7 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
     }
     if program.controls.len() > 65435 { return Err("trop de contrôles".into()); }
     let mut event_names = HashSet::new();
+    let mut shortcut_names = HashSet::new();
     let mut ui_names = HashSet::new();
     let mut text_targets = inputs.clone();
     for control in &program.controls {
@@ -280,6 +316,7 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
         }
     }
     for control in &program.controls {
+        if let Control::Shortcut(key,mods,_) = control { if !shortcut_names.insert((*key,*mods)) { return Err("raccourci déjà déclaré".into()); } }
         if let Control::Event(kind,name,_) = control {
             let valid = match kind.as_str() { "change" => inputs.contains(name), "select" => lists.contains(name) || dropdowns.contains(name), "double_click" => lists.contains(name), _ => false };
             if !valid { return Err(format!("événement {kind} incompatible avec le contrôle {name}")); }
@@ -316,7 +353,7 @@ fn validate_actions(list: &[Action], variables: &HashMap<String,Type>, inputs: &
             }
             Action::Popup(title,msg) => { let allowed = inputs.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(title,&allowed)?; interpolation(msg,&allowed)?; },
             Action::SetText(name,msg) => { if !text_targets.contains(name) { return Err(format!("contrôle texte inconnu ou incompatible : {name}")); } let allowed = inputs.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(msg,&allowed)?; },
-            Action::Visible(name,_) | Action::Enabled(name,_) => if !ui_names.contains(name) { return Err(format!("contrôle inconnu : {name}")); },
+            Action::Move(name,_,_) | Action::Resize(name,_,_) | Action::Visible(name,_) | Action::Enabled(name,_) => if !ui_names.contains(name) { return Err(format!("contrôle inconnu : {name}")); },
             Action::Clear(name) => if !inputs.contains(name) { return Err(format!("champ inconnu : {name}")); },
             Action::Close => if in_close { return Err("close ne peut pas être utilisé dans on close".into()); },
             Action::AddTask(input,dropdown,list) => { if !inputs.contains(input) || !dropdowns.contains(dropdown) || !lists.contains(list) { return Err("add : contrôle inconnu ou de type incorrect".into()); } },
@@ -401,6 +438,14 @@ fn emit_actions(c: &mut String, list: &[Action], inputs: &HashSet<String>, varia
             interpolation_append(c,"text",msg,inputs,variables)?;
             let target=if name == "status" { "status_window".to_string() } else { format!("field_{name}") };
             c.push_str(&format!("SetWindowTextA({target}, text); }}\n"));
+        }
+        Action::Move(name,x,y) => {
+            let target=if name == "status" { "status_window".to_string() } else { format!("field_{name}") };
+            c.push_str(&format!("SetWindowPos({target}, NULL, {x}, {y}, 0, 0, SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);\n"));
+        }
+        Action::Resize(name,width,height) => {
+            let target=if name == "status" { "status_window".to_string() } else { format!("field_{name}") };
+            c.push_str(&format!("SetWindowPos({target}, NULL, 0, 0, {width}, {height}, SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);\n"));
         }
         Action::Visible(name,visible) => {
             let target=if name == "status" { "status_window".to_string() } else { format!("field_{name}") };
@@ -637,11 +682,20 @@ static void vex_load_list(HWND list, const char *path) {
         Control::List(n,x,y,width,height) => c.push_str(&format!(" field_{n} = CreateWindowExA(WS_EX_CLIENTEDGE, \"LISTBOX\", \"\", WS_CHILD|WS_VISIBLE|WS_VSCROLL|LBS_NOTIFY, {x}, {y}, {width}, {height}, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n")),
         Control::Status(t) => c.push_str(&format!(" status_window = CreateWindowExA(0, \"STATIC\", {}, WS_CHILD|WS_VISIBLE|SS_SUNKEN, 0, 0, 0, 24, main_window, NULL, instance, NULL);\n {{ RECT r; GetClientRect(main_window, &r); MoveWindow(status_window, 0, r.bottom > 24 ? r.bottom-24 : 0, r.right, 24, TRUE); }}\n",cstr(t))),
         Control::Timer(milliseconds,_,_) => { c.push_str(&format!(" SetTimer(main_window, {timer}, {milliseconds}, NULL);\n")); timer+=1; }
-        Control::Start(_) | Control::Close(_) | Control::Event(_,_,_) => ()
+        Control::Shortcut(_,_,_) | Control::Start(_) | Control::Close(_) | Control::Event(_,_,_) => ()
     }}
     c.push_str(" vex_ready = 1; ShowWindow(main_window, show); UpdateWindow(main_window);\n");
     for control in &p.controls { if let Control::Start(list) = control { emit_actions(&mut c,list,&inputs,&p.variables)?; } }
-    c.push_str(" while (GetMessageA(&msg, NULL, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageA(&msg); }\n");
+    c.push_str(" while (GetMessageA(&msg, NULL, 0, 0) > 0) {\n");
+    if p.controls.iter().any(|control| matches!(control, Control::Shortcut(..))) {
+        c.push_str(" if ((msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) && (msg.hwnd == main_window || IsChild(main_window, msg.hwnd))) {\n int mods = ((GetKeyState(VK_CONTROL) & 0x8000) ? 1 : 0) | ((GetKeyState(VK_SHIFT) & 0x8000) ? 2 : 0) | ((GetKeyState(VK_MENU) & 0x8000) ? 4 : 0);\n");
+        for control in &p.controls { if let Control::Shortcut(key,mods,body) = control {
+            c.push_str(&format!(" if (msg.wParam == {key} && mods == {mods}) {{\n"));
+            emit_actions(&mut c,body,&inputs,&p.variables)?; c.push_str(" continue; }\n");
+        }}
+        c.push_str(" }\n");
+    }
+    c.push_str(" TranslateMessage(&msg); DispatchMessageA(&msg); }\n");
     if p.dark { c.push_str(" DeleteObject(dark_brush);\n"); }
     c.push_str(" return 0;\n}\n");
     Ok(c)
@@ -848,6 +902,15 @@ mod tests {
         assert!(c.contains("SetTimer(main_window, 1, 250, NULL)"));
         assert!(c.contains("KillTimer(h, 1)"));
         assert!(parse(&[line(0,"window \"X\" size 400x200 light"),line(4,"after 0 ms")]).is_err());
+    }
+    #[test] fn raccourcis_et_deplacements() {
+        let lines=[line(0,"window \"X\" size 400x200 light"),line(4,"text message \"X\" at 1, 2"),line(4,"on shortcut \"Ctrl+S\""),line(8,"move message to 20, 30"),line(8,"resize message to 200x40"),line(4,"on key \"Escape\""),line(8,"close"),line(4,"every 16 ms"),line(8,"if key_down(\"Space\")"),line(12,"hide message")];
+        let code=generate(&parse(&lines).unwrap()).unwrap();
+        for pattern in ["msg.wParam == 83 && mods == 1", "msg.wParam == 27 && mods == 0", "IsChild(main_window, msg.hwnd)", "SetWindowPos(field_message, NULL, 20, 30", "SetWindowPos(field_message, NULL, 0, 0, 200, 40", "SetTimer(main_window, 1, 16, NULL)", "GetAsyncKeyState(32)"] { assert!(code.contains(pattern),"{pattern}"); }
+        for bad in ["on shortcut \"Ctrl+Bad\"", "on key \"Ctrl+A\"", "on shortcut \"A\""] { assert!(parse(&[lines[0].clone(),line(4,bad)]).is_err()); }
+        assert!(parse(&[lines[0].clone(),line(4,"on key \"Escape\""),line(4,"on key \"Esc\"")]).is_err());
+        assert!(parse(&[lines[0].clone(),line(4,"on start"),line(8,"move absent to 1, 2")]).is_err());
+        assert!(parse(&[lines[0].clone(),line(4,"text t \"x\" at 0, 0"),line(4,"on start"),line(8,"resize t to 0x5")]).is_err());
     }
     #[test] fn echappement_c() { assert_eq!(cstr("é\""), "\"\\303\\251\\\"\""); }
 }
