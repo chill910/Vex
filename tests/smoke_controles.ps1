@@ -26,10 +26,13 @@ function Texte([IntPtr]$Handle) {
 }
 function Controle([IntPtr]$Parent, [string]$Classe, [string]$Titre) {
     $handle = [IntPtr]::Zero
+    $textes = @()
     while ($true) {
         $handle = [VexWin32]::FindWindowEx($Parent, $handle, $Classe, $null)
-        if ($handle -eq [IntPtr]::Zero) { throw "Controle introuvable : $Classe / $Titre" }
-        if ((Texte $handle) -ceq $Titre) { return $handle }
+        if ($handle -eq [IntPtr]::Zero) { throw "Controle introuvable : $Classe / $Titre ; textes observes : $($textes -join ' | ')" }
+        $texteObserve = Texte $handle
+        $textes += "[$texteObserve]"
+        if ($texteObserve -ceq $Titre) { return $handle }
     }
 }
 $process = Start-Process -FilePath (Resolve-Path -LiteralPath $Executable).ProviderPath -PassThru
