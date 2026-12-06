@@ -40,7 +40,7 @@ foreach ($name in @('tcc', 'zig', 'gcc', 'cl')) {
 }
 if (-not $availableC) { Install-TinyCC }
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-$names = @('vex.exe', 'vex_studio.exe')
+$names = @('vex.exe', 'vex_studio.exe', 'vex_studio.ico')
 if ($Local) {
     if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) { throw 'Cargo est requis pour compiler depuis un clone local.' }
     if (-not $PSScriptRoot -or -not (Test-Path (Join-Path $PSScriptRoot 'Cargo.toml'))) { throw 'Utilisez -Local depuis le fichier install.ps1 du depot clone.' }
@@ -49,7 +49,8 @@ if ($Local) {
         & cargo build --release --locked --bins
         if ($LASTEXITCODE -ne 0) { throw 'La compilation locale a echoue.' }
         foreach ($name in $names) {
-            $source = Join-Path $PSScriptRoot ("target\release\" + $name)
+            if ($name -eq 'vex_studio.ico') { $source = Join-Path $PSScriptRoot 'assets\vex_studio.ico' }
+            else { $source = Join-Path $PSScriptRoot ("target\release\" + $name) }
             if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Binaire absent : $source" }
             Copy-Item -LiteralPath $source -Destination (Join-Path $binDir $name) -Force
         }
@@ -73,6 +74,7 @@ if ($Local) {
     }
 }
 $studio = Join-Path $binDir 'vex_studio.exe'
+$icon = Join-Path $binDir 'vex_studio.ico'
 $shell = New-Object -ComObject WScript.Shell
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
 $programs = [Environment]::GetFolderPath('Programs')
@@ -80,6 +82,7 @@ foreach ($folder in @($desktop, $programs)) {
     if ($folder -and (Test-Path -LiteralPath $folder -PathType Container)) {
         $shortcut = $shell.CreateShortcut((Join-Path $folder 'Vex Studio.lnk'))
         $shortcut.TargetPath = $studio
+        $shortcut.IconLocation = "$icon,0"
         $shortcut.WorkingDirectory = $binDir
         $shortcut.Description = 'Editeur de code Vex'
         $shortcut.Save()

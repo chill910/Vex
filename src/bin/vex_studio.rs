@@ -118,6 +118,7 @@ mod windows {
         fn GetClientRect(hwnd: Handle, rect: *mut Rect) -> i32;
         fn MoveWindow(hwnd: Handle, x: i32, y: i32, width: i32, height: i32, repaint: i32) -> i32;
         fn LoadCursorW(instance: Handle, name: *const u16) -> Handle;
+        fn LoadIconW(instance: Handle, name: *const u16) -> Handle;
         fn ShowWindow(hwnd: Handle, show: i32) -> i32;
         fn UpdateWindow(hwnd: Handle) -> i32;
         fn GetMessageW(msg: *mut Message, hwnd: Handle, min: u32, max: u32) -> i32;
@@ -298,7 +299,7 @@ mod windows {
     }
     pub fn run() { unsafe {
         let instance=GetModuleHandleW(ptr::null()); let class=wide("VexStudioWindow");
-        let wc=WindowClass {style:3,proc:Some(proc),extra_class:0,extra_window:0,instance,icon:0,cursor:LoadCursorW(0,32512usize as *const u16),brush:6,menu:ptr::null(),name:class.as_ptr()};
+        let wc=WindowClass {style:3,proc:Some(proc),extra_class:0,extra_window:0,instance,icon:LoadIconW(instance,1usize as *const u16),cursor:LoadCursorW(0,32512usize as *const u16),brush:6,menu:ptr::null(),name:class.as_ptr()};
         if RegisterClassW(&wc)==0 { return; }
         let hwnd=CreateWindowExW(0,class.as_ptr(),wide("Vex Studio").as_ptr(),0x00cf0000,0x80000000u32 as i32,0x80000000u32 as i32,1000,700,0,0,instance,ptr::null_mut());
         if hwnd==0 { return; }

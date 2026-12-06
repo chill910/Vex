@@ -33,6 +33,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $studio = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.exe'
           if (-not (Test-Path -LiteralPath $studio)) { throw 'Installation de Vex Studio absente.' }
+          $icon = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.ico'
+          if (-not (Test-Path -LiteralPath $icon)) { throw 'Icone de Vex Studio absente.' }
+          $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+          if ($desktop -and (Test-Path -LiteralPath $desktop -PathType Container)) {
+            $shortcutPath = Join-Path $desktop 'Vex Studio.lnk'
+            if (-not (Test-Path -LiteralPath $shortcutPath)) { throw 'Raccourci Bureau absent.' }
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutPath)
+            if ($shortcut.IconLocation -ine "$icon,0") { throw 'Icone du raccourci incorrecte.' }
+          }
           $process = Start-Process -FilePath $studio -PassThru
           try {
             if (-not $process.WaitForInputIdle(15000)) { throw 'La fenêtre ne répond pas.' }

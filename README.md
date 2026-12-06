@@ -56,7 +56,7 @@ Set-Location Vex
 .\install.ps1 -Local
 ```
 
-La branche `arena/9d14dd28-vex` contient les changements de Vex Studio tant qu'ils ne sont pas fusionnés dans `main`. La commande d'installation compile `vex.exe` et `vex_studio.exe`, les copie dans `%LOCALAPPDATA%\Vex\bin` et crée des raccourcis sur le Bureau et dans le menu Démarrer. Si aucun compilateur C n'est trouvé, elle tente d'installer TCC. Le lancement direct après compilation est aussi possible : `.\target\release\vex_studio.exe`.
+La branche `arena/9d14dd28-vex` contient les changements de Vex Studio tant qu'ils ne sont pas fusionnés dans `main`. La commande d'installation compile `vex.exe` et `vex_studio.exe`, les copie dans `%LOCALAPPDATA%\Vex\bin` et crée des raccourcis avec l'icône Vex Studio sur le Bureau et dans le menu Démarrer. Si aucun compilateur C n'est trouvé, elle tente d'installer TCC. Le lancement direct après compilation est aussi possible : `.\target\release\vex_studio.exe`.
 
 ### Installer depuis une release accessible
 
@@ -72,7 +72,7 @@ Cette commande suppose que la version à jour du script est déjà fusionnée da
 .\install.ps1
 ```
 
-L'installation distante exige une release contenant `vex.exe` et `vex_studio.exe`, chacun avec une empreinte SHA-256 fournie par GitHub. Elle ajoute `%LOCALAPPDATA%\Vex\bin` au PATH utilisateur sans droits administrateur. **Le dépôt est actuellement privé et ne possède pas de release** : le téléchargement anonyme ne peut donc pas fonctionner en l'état. Il faut publier une release accessible avant d'utiliser ce mode ; à défaut, compiler avec Cargo comme indiqué ci-dessus. Le script ne demande pas de jeton ni ne gère l'authentification aux dépôts privés.
+L'installation distante exige une release contenant `vex.exe`, `vex_studio.exe` et `vex_studio.ico`, chacun avec une empreinte SHA-256 fournie par GitHub. Elle ajoute `%LOCALAPPDATA%\Vex\bin` au PATH utilisateur sans droits administrateur. **Le dépôt est actuellement privé et ne possède pas de release** : le téléchargement anonyme ne peut donc pas fonctionner en l'état. Il faut publier une release accessible avant d'utiliser ce mode ; à défaut, compiler avec Cargo comme indiqué ci-dessus. Le script ne demande pas de jeton ni ne gère l'authentification aux dépôts privés.
 
 ## Vex Studio
 
