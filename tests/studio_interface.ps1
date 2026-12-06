@@ -36,7 +36,10 @@ try {
     $taille = [InterfaceTest]::GetDlgItem($parent, 308)
     $appliquer = [InterfaceTest]::GetDlgItem($parent, 309)
     $style = [InterfaceTest]::GetDlgItem($parent, 310)
-    if (@($edit,$code,$visuel,$canvas,$types,$styles,$ajouter,$texte,$taille,$appliquer,$style) -contains [IntPtr]::Zero) { throw 'Controle de construction absent.' }
+    $avantPlan = [InterfaceTest]::GetDlgItem($parent, 311)
+    $fond = [InterfaceTest]::GetDlgItem($parent, 312)
+    $couleurs = [InterfaceTest]::GetDlgItem($parent, 313)
+    if (@($edit,$code,$visuel,$canvas,$types,$styles,$ajouter,$texte,$taille,$appliquer,$style,$avantPlan,$fond,$couleurs) -contains [IntPtr]::Zero) { throw 'Controle de construction absent.' }
     $source = "window `"Demo`" size 500x300 light`r`n    text titre `"Ancien`" at 20, 20 color red # commentaire`r`n    button bouton `"OK`" at 20, 100`r`n        popup `"Titre`" `"Action intacte`"`r`n"
     [void][InterfaceTest]::Texte($edit, 0x000C, [IntPtr]::Zero, $source)
     Clic $visuel
@@ -54,6 +57,10 @@ try {
     [void][InterfaceTest]::SendMessageW($styles, 0x014E, [IntPtr]1, [IntPtr]::Zero)
     Clic $style
     if ((Texte $edit) -notmatch 'color white bg #256A8B.*# commentaire') { throw 'Application du style incorrecte.' }
+    [void][InterfaceTest]::Texte($avantPlan, 0x000C, [IntPtr]::Zero, '#FF0000')
+    [void][InterfaceTest]::Texte($fond, 0x000C, [IntPtr]::Zero, '#102030')
+    Clic $couleurs
+    if ((Texte $edit) -notmatch 'font "Segoe UI".*color #FF0000 bg #102030.*# commentaire') { throw 'Modification de couleurs incorrecte.' }
     [void][InterfaceTest]::SendMessageW($types, 0x014E, [IntPtr]6, [IntPtr]::Zero)
     Clic $ajouter
     $result = Texte $edit

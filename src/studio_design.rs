@@ -147,6 +147,27 @@ pub fn deplacer(source: &str, index: usize, x: u32, y: u32) -> Result<String,Str
     Ok(out)
 }
 
+pub fn modifier_couleurs(source: &str, index: usize, premier_plan: Option<&str>, fond: Option<&str>) -> Result<String,String> {
+    let layout=lire(source)?; let e=layout.elements.get(index).ok_or("Élément introuvable.")?;
+    let range=e.style_range.ok_or("Ce contrôle n'accepte pas de style personnalisé.")?;
+    for couleur in [premier_plan,fond].into_iter().flatten() {
+        if self::couleur(couleur).is_none() { return Err("Couleur attendue : #RRGGBB ou nom reconnu.".into()); }
+    }
+    let mut style=source[range.0..range.1].to_string();
+    let words=tokens(&style,0); let mut ranges=Vec::new();
+    for (i,word) in words.iter().enumerate() {
+        let match_key=(premier_plan.is_some() && word.0=="color") || (fond.is_some() && ["bg","background"].contains(&word.0.as_str()));
+        if match_key {
+            let next=words.get(i+1).ok_or("Propriété de couleur incomplète dans le code.")?;
+            ranges.push((word.1,next.2));
+        }
+    }
+    for (start,end) in ranges.into_iter().rev() { style.replace_range(start..end,""); }
+    if let Some(value)=premier_plan { style.push_str(&format!(" color {value}")); }
+    if let Some(value)=fond { style.push_str(&format!(" bg {value}")); }
+    let mut out=source.to_string(); out.replace_range(range.0..range.1,&style); Ok(out)
+}
+
 pub fn modifier_fenetre(source: &str, titre: Option<&str>, taille: Option<&str>) -> Result<String,String> {
     let layout=lire(source)?; let mut edits=Vec::new();
     if let Some(titre)=titre {
@@ -248,6 +269,9 @@ mod tests {
         let styled=modifier(source,0,Some("Test \"é\""),None,Some(1)).unwrap();
         assert!(styled.contains("button action \"Test \\\"é\\\"\" at 20, 40 color white bg #256A8B"));
         assert!(styled.contains("# commentaire"));
+        let changed=modifier_couleurs(&styled,0,Some("#FF0000"),Some("black")).unwrap();
+        assert!(changed.contains("font \"Segoe UI\"")); assert!(changed.contains("color #FF0000 bg black # commentaire"));
+        assert!(modifier_couleurs(&styled,0,Some("#oops"),None).is_err());
     }
     #[test] fn ajout_et_validation() {
         let src="window \"X\" size 500x300 light\n    set vue_1 = 0\n";
