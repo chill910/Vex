@@ -1,0 +1,20 @@
+window "Liste de taches" size 520x380 light
+    input champ_tache "Nouvelle tache" at 20, 20 width 250
+    input champ_prio "Priorite" at 20, 55 width 250
+    button "Ajouter" at 20, 95
+        add "{champ_prio} - {champ_tache}" to checklist liste_taches
+    button "Ajouter cochee" at 145, 95
+        add "{champ_prio} - {champ_tache}" checked to checklist liste_taches
+    button "Supprimer" at 270, 95
+        remove selected from checklist liste_taches
+    button "Tout effacer" at 395, 95
+        clear checklist liste_taches
+    text etat "Cliquez sur une case ou utilisez Espace" at 20, 135
+    checklist liste_taches at 20, 170 size 460x150
+    on start
+        add "Premiere tache" to checklist liste_taches
+        add "Tache deja terminee" checked to checklist liste_taches
+    on check liste_taches
+        set text of etat to "Tache cochee"
+    on uncheck liste_taches
+        set text of etat to "Tache decochee"

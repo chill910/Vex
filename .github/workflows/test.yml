@@ -21,7 +21,7 @@ jobs:
       - name: Compiler les applications exemples
         shell: pwsh
         run: |
-          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx', 'examples/texte_dynamique.vx', 'examples/raccourcis.vx', 'examples/carte_stylisee.vx')) {
+          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx', 'examples/texte_dynamique.vx', 'examples/raccourcis.vx', 'examples/carte_stylisee.vx', 'examples/checklist.vx')) {
             & .\target\release\vex.exe build $source
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             if (-not (Test-Path ([IO.Path]::ChangeExtension($source, '.exe')))) { throw "Exécutable absent : $source" }
@@ -30,6 +30,11 @@ jobs:
         shell: pwsh
         run: |
           try { .\tests\smoke_controles.ps1 -Executable .\examples\texte_dynamique.exe }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+      - name: Vérifier les listes à cases à cocher
+        shell: pwsh
+        run: |
+          try { .\tests\checklist_windows.ps1 -Executable .\examples\checklist.exe }
           catch { Write-Output "::error::$($_.Exception.Message)"; throw }
       - name: Vérifier les événements clavier
         shell: pwsh
