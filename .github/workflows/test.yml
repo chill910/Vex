@@ -21,18 +21,70 @@ jobs:
       - name: Compiler les applications exemples
         shell: pwsh
         run: |
-          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx')) {
+          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx', 'examples/texte_dynamique.vx', 'examples/raccourcis.vx', 'examples/carte_stylisee.vx')) {
             & .\target\release\vex.exe build $source
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             if (-not (Test-Path ([IO.Path]::ChangeExtension($source, '.exe')))) { throw "Exécutable absent : $source" }
           }
+      - name: Vérifier les contrôles dynamiques
+        shell: pwsh
+        run: |
+          try { .\tests\smoke_controles.ps1 -Executable .\examples\texte_dynamique.exe }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+      - name: Vérifier les événements clavier
+        shell: pwsh
+        run: |
+          try { .\tests\raccourcis_windows.ps1 -Executable .\examples\raccourcis.exe }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+      - name: Vérifier le rendu des styles
+        shell: pwsh
+        run: |
+          try { .\tests\styles_windows.ps1 -Executable .\examples\carte_stylisee.exe }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+      - name: Démarrer le gestionnaire de tâches
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath .\examples\task_manager.exe -PassThru
+          try {
+            if (-not $p.WaitForInputIdle(15000)) { throw 'La fenêtre ne répond pas.' }
+            $p.Refresh()
+            if ($p.HasExited -or $p.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Le gestionnaire ne démarre pas.' }
+          } finally {
+            if (-not $p.HasExited) {
+              [void]$p.CloseMainWindow()
+              if (-not $p.WaitForExit(3000)) { $p.Kill(); $p.WaitForExit() }
+            }
+          }
       - name: Installer localement et démarrer Vex Studio
         shell: pwsh
         run: |
-          & .\install.ps1 -Local
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $originalPath = $env:Path
+          try {
+            $env:Path = (@($env:Path -split ';' | Where-Object {
+              $dir = $_
+              $dir -and -not (@('rc.exe', 'llvm-rc.exe', 'windres.exe', 'windres') | Where-Object { Test-Path -LiteralPath (Join-Path $dir $_) -PathType Leaf })
+            })) -join ';'
+            foreach ($tool in @('rc.exe', 'llvm-rc.exe', 'windres.exe')) {
+              if (Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue) { throw "$tool encore accessible." }
+            }
+            cargo clean --release
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            cargo build --release --locked
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            try { & .\install.ps1 -Local } catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally { $env:Path = $originalPath }
           $studio = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.exe'
           if (-not (Test-Path -LiteralPath $studio)) { throw 'Installation de Vex Studio absente.' }
+          $icon = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.ico'
+          if (-not (Test-Path -LiteralPath $icon)) { throw 'Icone de Vex Studio absente.' }
+          $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+          if ($desktop -and (Test-Path -LiteralPath $desktop -PathType Container)) {
+            $shortcutPath = Join-Path $desktop 'Vex Studio.lnk'
+            if (-not (Test-Path -LiteralPath $shortcutPath)) { throw 'Raccourci Bureau absent.' }
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutPath)
+            if ($shortcut.IconLocation -ine "$icon,0") { throw 'Icone du raccourci incorrecte.' }
+          }
           $process = Start-Process -FilePath $studio -PassThru
           try {
             if (-not $process.WaitForInputIdle(15000)) { throw 'La fenêtre ne répond pas.' }
@@ -44,3 +96,27 @@ jobs:
               if (-not $process.WaitForExit(3000)) { $process.Kill(); $process.WaitForExit() }
             }
           }
+
+      - name: Vérifier l'icône, l'ouverture et l'association Studio
+        shell: pwsh
+        run: |
+          $studio = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.exe'
+          try { .\tests\studio_windows.ps1 -Studio $studio }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+      - name: Vérifier la bibliothèque de Studio
+        shell: pwsh
+        run: |
+          $studio = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.exe'
+          try { .\tests\studio_bibliotheque.ps1 -Studio $studio }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+      - name: Vérifier l'installation du paquet autonome
+        shell: pwsh
+        run: |
+          try { .\tests\install_bundle.ps1 }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+
+      - name: Vérifier l’archive complète avec TinyCC
+        shell: pwsh
+        run: |
+          try { .\tests\archive_reelle.ps1 }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }

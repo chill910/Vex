@@ -1,5 +1,9 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(windows)]
+#[path = "../studio_library.rs"]
+mod studio_library;
+
 #[cfg(any(windows, test))]
 fn texte_editeur(source: &str) -> String {
     source.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\n', "\r\n")
@@ -54,6 +58,14 @@ mod windows {
     const WM_GETDLGCODE: u32 = 0x0087;
     const WM_CHAR: u32 = 0x0102;
     const WM_KEYUP: u32 = 0x0101;
+    const WM_KEYDOWN: u32 = 0x0100;
+    const EM_SETSEL: u32 = 0x00b1;
+    const WM_DRAWITEM: u32 = 0x002b;
+    const WM_CTLCOLORSTATIC: u32 = 0x0138;
+    const WM_CTLCOLOREDIT: u32 = 0x0133;
+    const WM_CTLCOLORLISTBOX: u32 = 0x0134;
+    const WM_GETMINMAXINFO: u32 = 0x0024;
+    const BS_OWNERDRAW: u32 = 0x000b;
     const EM_REPLACESEL: u32 = 0x00c2;
     const EM_SETMODIFY: u32 = 0x00b9;
     const EM_GETMODIFY: u32 = 0x00b8;
@@ -78,28 +90,22 @@ mod windows {
     const ID_FOLDER: usize = 207;
     const ID_ENV: usize = 208;
     const ID_INSTALL: usize = 209;
-    const SNIPPETS: &[(&str, &str)] = &[
-        ("Fenêtre", "window \"Mon application\" size 720x480 light\r\n    text \"Bonjour\" at 20, 20\r\n"),
-        ("Texte", "    text \"Bonjour\" at 20, 20\r\n"),
-        ("Champ", "    input nom \"Votre nom\" at 20, 55 width 220\r\n"),
-        ("Zone multiligne", "    textarea notes at 20, 100 size 400x200\r\n"),
-        ("Bouton", "    button \"Dire bonjour\" at 250, 55\r\n        popup \"Bonjour\" \"Bonjour\"\r\n"),
-        ("Case à cocher", "    checkbox actif \"Actif\" at 20, 100 checked\r\n"),
-        ("Liste déroulante", "    dropdown choix [\"Un\", \"Deux\"] at 220, 100 width 140\r\n"),
-        ("Liste", "    list elements at 20, 150 size 400x200\r\n"),
-        ("Barre d'état", "    status \"Pret\" at bottom\r\n"),
-        ("Condition", "        if true\r\n            popup \"Vex\" \"Bonjour\"\r\n        else\r\n            popup \"Vex\" \"Au revoir\"\r\n"),
-        ("Répétition", "        repeat 3 times\r\n            popup \"Vex\" \"Bonjour\"\r\n"),
-        ("Enregistrer texte", "        save \"notes.txt\" with \"Bonjour\"\r\n"),
-        ("Dialogue fichier", "        load input notes from dialog\r\n"),
-    ];
-
+    const ID_ASSOCIER: usize = 210;
+    const ID_INSERT: usize = 211;
+    const ID_SEARCH: usize = 110;
+    const LB_RESETCONTENT: u32 = 0x0184;
+    const LB_SETCURSEL: u32 = 0x0186;
+    const EM_SETCUEBANNER: u32 = 0x1501;
     #[repr(C)]
     struct Point { x: i32, y: i32 }
     #[repr(C)]
     struct Message { hwnd: Handle, message: u32, wparam: usize, lparam: isize, time: u32, point: Point, private: u32 }
     #[repr(C)]
     struct Rect { left: i32, top: i32, right: i32, bottom: i32 }
+    #[repr(C)]
+    struct MinMaxInfo { reserved: Point, max_size: Point, max_position: Point, min_track: Point, max_track: Point }
+    #[repr(C)]
+    struct DrawItem { control_type: u32, control_id: u32, item_id: u32, action: u32, state: u32, hwnd: Handle, dc: Handle, rect: Rect, data: usize }
     #[repr(C)]
     struct WindowClass { style: u32, proc: Option<unsafe extern "system" fn(Handle,u32,Wparam,Lparam)->Resultat>, extra_class: i32, extra_window: i32, instance: Handle, icon: Handle, cursor: Handle, brush: Handle, menu: *const u16, name: *const u16 }
     #[repr(C)]
@@ -118,6 +124,7 @@ mod windows {
         fn GetClientRect(hwnd: Handle, rect: *mut Rect) -> i32;
         fn MoveWindow(hwnd: Handle, x: i32, y: i32, width: i32, height: i32, repaint: i32) -> i32;
         fn LoadCursorW(instance: Handle, name: *const u16) -> Handle;
+        fn LoadIconW(instance: Handle, name: *const u16) -> Handle;
         fn ShowWindow(hwnd: Handle, show: i32) -> i32;
         fn UpdateWindow(hwnd: Handle) -> i32;
         fn GetMessageW(msg: *mut Message, hwnd: Handle, min: u32, max: u32) -> i32;
@@ -128,15 +135,67 @@ mod windows {
         fn MessageBoxW(hwnd: Handle, text: *const u16, title: *const u16, kind: u32) -> i32;
         fn SetTimer(hwnd: Handle, id: usize, ms: u32, callback: usize) -> usize;
         fn SetFocus(hwnd: Handle) -> Handle;
+        fn IsChild(parent: Handle, child: Handle) -> i32;
+        fn GetKeyState(key: i32) -> i16;
+        fn DrawTextW(dc: Handle, text: *const u16, length: i32, rect: *mut Rect, format: u32) -> i32;
+        fn DrawFocusRect(dc: Handle, rect: *const Rect) -> i32;
     }
     #[link(name="kernel32")]
     extern "system" { fn GetModuleHandleW(name: *const u16) -> Handle; }
     #[link(name="gdi32")]
-    extern "system" { fn GetStockObject(id: i32) -> Handle; }
+    extern "system" {
+        fn GetStockObject(id: i32) -> Handle;
+        fn CreateSolidBrush(color: u32) -> Handle;
+        fn CreatePen(style: i32, width: i32, color: u32) -> Handle;
+        fn CreateFontW(height: i32, width: i32, escapement: i32, orientation: i32, weight: i32, italic: u32, underline: u32, strikeout: u32, charset: u32, out_precision: u32, clip_precision: u32, quality: u32, pitch: u32, family: *const u16) -> Handle;
+        fn DeleteObject(object: Handle) -> i32;
+        fn SelectObject(dc: Handle, object: Handle) -> Handle;
+        fn SetTextColor(dc: Handle, color: u32) -> u32;
+        fn SetBkColor(dc: Handle, color: u32) -> u32;
+        fn SetBkMode(dc: Handle, mode: i32) -> i32;
+        fn RoundRect(dc: Handle, left: i32, top: i32, right: i32, bottom: i32, width: i32, height: i32) -> i32;
+    }
     #[link(name="comdlg32")]
     extern "system" { fn GetOpenFileNameW(data: *mut OpenFile) -> i32; fn GetSaveFileNameW(data: *mut OpenFile) -> i32; fn CommDlgExtendedError() -> u32; }
 
-    struct State { hwnd: Handle, edit: Handle, list: Handle, log: Handle, status: Handle, guide: Handle, buttons: Vec<Handle>, old_edit_proc: isize, path: Option<PathBuf>, busy: bool, sender: Sender<String>, receiver: Receiver<String> }
+    #[link(name="advapi32")]
+    extern "system" {
+        fn RegCreateKeyExW(key: Handle, subkey: *const u16, reserved: u32, class: *const u16, options: u32, access: u32, security: *const std::ffi::c_void, result: *mut Handle, disposition: *mut u32) -> i32;
+        fn RegSetValueExW(key: Handle, name: *const u16, reserved: u32, kind: u32, data: *const u8, length: u32) -> i32;
+        fn RegCloseKey(key: Handle) -> i32;
+    }
+    #[link(name="shell32")]
+    extern "system" { fn SHChangeNotify(event: i32, flags: u32, item1: *const std::ffi::c_void, item2: *const std::ffi::c_void); }
+
+    fn inscrire_association() -> Result<(), String> {
+        let local = env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA est indisponible.")?;
+        let studio = PathBuf::from(local).join("Vex").join("bin").join("vex_studio.exe");
+        if !studio.is_file() { return Err("Installez d'abord Vex Studio dans votre profil avec install.ps1.".into()); }
+        let studio = studio.to_str().ok_or("Le chemin d'installation est invalide.")?;
+        let command = format!("\"{studio}\" \"%1\"");
+        let icon = format!("\"{studio}\",0");
+        for (key, value) in [(r"Software\Classes\.vx", "Vex.SourceFile"), (r"Software\Classes\Vex.SourceFile", "Source Vex"), (r"Software\Classes\Vex.SourceFile\DefaultIcon", icon.as_str()), (r"Software\Classes\Vex.SourceFile\shell\open\command", command.as_str())] {
+            let mut handle = 0;
+            let status = unsafe { RegCreateKeyExW(0x80000001u32 as i32 as isize, wide(key).as_ptr(), 0, ptr::null(), 0, 0x0002, ptr::null(), &mut handle, ptr::null_mut()) };
+            if status != 0 { return Err(format!("Création de la clé {key} impossible : {}", std::io::Error::from_raw_os_error(status))); }
+            let data = wide(value);
+            let status = unsafe { RegSetValueExW(handle, ptr::null(), 0, 1, data.as_ptr() as *const u8, (data.len()*2) as u32) };
+            unsafe { RegCloseKey(handle); }
+            if status != 0 { return Err(format!("Écriture de la clé {key} impossible : {}", std::io::Error::from_raw_os_error(status))); }
+        }
+        unsafe { SHChangeNotify(0x08000000, 0, ptr::null(), ptr::null()); }
+        Ok(())
+    }
+
+    const fn rgb(r: u8, g: u8, b: u8) -> u32 { r as u32 | ((g as u32) << 8) | ((b as u32) << 16) }
+    const BACKGROUND: u32 = rgb(12, 18, 32);
+    const PANEL: u32 = rgb(22, 31, 48);
+    const EDIT_BACKGROUND: u32 = rgb(16, 24, 39);
+    const TEXT: u32 = rgb(225, 234, 247);
+    const MUTED: u32 = rgb(153, 171, 194);
+    const ACCENT: u32 = rgb(72, 195, 215);
+    struct Theme { background: Handle, panel: Handle, editor: Handle, font_ui: Handle }
+    struct State { hwnd: Handle, edit: Handle, list: Handle, search: Handle, detail: Handle, insert: Handle, visible: Vec<usize>, log: Handle, status: Handle, guide: Handle, title: Handle, subtitle: Handle, library_label: Handle, editor_label: Handle, log_label: Handle, buttons: Vec<Handle>, theme: Theme, old_edit_proc: isize, path: Option<PathBuf>, busy: bool, sender: Sender<String>, receiver: Receiver<String> }
     thread_local! { static STATE: RefCell<Option<State>> = const { RefCell::new(None) }; }
     fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() }
     unsafe fn set_text(hwnd: Handle, text: &str) { SetWindowTextW(hwnd, wide(text).as_ptr()); }
@@ -160,12 +219,16 @@ mod windows {
         env::var_os("PATH").map(|p| env::split_paths(&p).any(|dir| ["tcc.exe","zig.exe","gcc.exe","cl.exe"].iter().any(|name| dir.join(name).is_file()))).unwrap_or(false)
     }
     unsafe fn refresh() {
-        if let Some((status,edit,busy)) = state(|s| (s.status,s.edit,s.busy)) {
+        if let Some((status,edit,busy,editor_label,path)) = state(|s| (s.status,s.edit,s.busy,s.editor_label,s.path.clone())) {
             let mut start = 0u32; let mut end = 0u32;
             SendMessageW(edit, EM_GETSEL, &mut start as *mut u32 as usize, &mut end as *mut u32 as isize);
             let line = SendMessageW(edit, EM_LINEFROMCHAR, start as usize, 0).max(0);
             let offset = SendMessageW(edit, EM_LINEINDEX, line as usize, 0).max(0);
             let vex = compiler_path().is_some(); let cc = c_compiler();
+            let filename = path.as_ref().and_then(|p| p.file_name()).map(|n|n.to_string_lossy().into_owned()).unwrap_or_else(|| "Sans titre".into());
+            let modified = SendMessageW(edit, EM_GETMODIFY, 0, 0) != 0;
+            set_text(editor_label, &format!("ÉDITEUR   ·   {filename}{}", if modified { "  •  Modifié" } else { "" }));
+            if let Some(hwnd)=state(|s|s.hwnd) { set_text(hwnd,&format!("{}{} — Vex Studio",filename,if modified { " *" } else { "" })); }
             set_text(status, &format!("{}  |  {}  |  Ligne {}, colonne {}{}", if vex {"Vex : présent"} else {"Vex : absent"}, if cc {"C : présent"} else {"C : absent"}, line + 1, start as isize - offset + 1, if busy {"  |  Opération en cours"} else {""}));
         }
     }
@@ -197,18 +260,20 @@ mod windows {
             IDYES => save(), IDNO => true, _ => false
         }
     }
+    unsafe fn charger_fichier(path: PathBuf) -> Result<(), String> {
+        let source = fs::read_to_string(&path).map_err(|e| format!("Ouverture impossible (UTF-8 requis) : {e}"))?;
+        if source.contains('\0') || source.len() > 2_000_000 { return Err("Le fichier est trop volumineux ou contient un octet nul.".into()); }
+        if let Some(edit) = state(|s| s.edit) {
+            set_text(edit, &super::texte_editeur(&source)); SendMessageW(edit, EM_SETMODIFY, 0, 0);
+            change(|s| s.path=Some(path)); refresh();
+        }
+        Ok(())
+    }
     unsafe fn open() {
         if !confirm_discard() { return; }
-        let Some((hwnd,edit)) = state(|s| (s.hwnd,s.edit)) else { return; };
+        let Some(hwnd) = state(|s| s.hwnd) else { return; };
         let Some(path) = file_dialog(hwnd,false) else { return; };
-        match fs::read_to_string(&path) {
-            Ok(s) if !s.contains('\0') && s.len() <= 2_000_000 => {
-                let content = super::texte_editeur(&s);
-                set_text(edit,&content); SendMessageW(edit,EM_SETMODIFY,0,0); change(|s| s.path=Some(path)); refresh();
-            }
-            Ok(_) => alert(hwnd,"Le fichier est trop volumineux ou contient un octet nul."),
-            Err(e) => alert(hwnd,&format!("Ouverture impossible (UTF-8 requis) : {e}")),
-        }
+        if let Err(e) = charger_fichier(path) { alert(hwnd,&e); }
     }
     unsafe fn new_file() {
         if !confirm_discard() { return; }
@@ -248,15 +313,110 @@ mod windows {
             let _ = tx.send(message.replace("\r\n","\n").replace('\n',"\r\n"));
         });
     }
+    unsafe fn selection_modele() -> Option<&'static super::studio_library::Modele> {
+        let (list,visible)=state(|s|(s.list,s.visible.clone()))?;
+        let selected=SendMessageW(list,LB_GETCURSEL,0,0);
+        if selected == LB_ERR { return None; }
+        visible.get(selected as usize).and_then(|i|super::studio_library::MODELES.get(*i))
+    }
+    unsafe fn afficher_modele() {
+        let Some(detail)=state(|s|s.detail) else { return; };
+        let message=match selection_modele() {
+            Some(m) => {
+                let lieu=match m.contexte {
+                    super::studio_library::Contexte::Projet => "Document vide",
+                    super::studio_library::Contexte::Import => "Racine du fichier",
+                    super::studio_library::Contexte::Declaration | super::studio_library::Contexte::Evenement => "Dans la fenêtre",
+                    super::studio_library::Contexte::Action => "Dans un bouton ou événement",
+                };
+                format!("{}  ·  {}\r\n{}\r\n\r\n{}",m.categorie,lieu,m.aide,super::texte_editeur(m.code))
+            }
+            None => "Aucun modèle sélectionné. Modifiez votre recherche.".into(),
+        };
+        set_text(detail,&message);
+    }
+    unsafe fn filtrer_modeles() {
+        let Some((search,list))=state(|s|(s.search,s.list)) else { return; };
+        let visible=super::studio_library::chercher(&get_text(search));
+        SendMessageW(list,LB_RESETCONTENT,0,0);
+        for index in &visible {
+            let m=&super::studio_library::MODELES[*index];
+            SendMessageW(list,LB_ADDSTRING,0,wide(&format!("{}  ·  {}",m.categorie,m.nom)).as_ptr() as isize);
+        }
+        let has_results=!visible.is_empty();
+        change(|s|s.visible=visible);
+        if has_results { SendMessageW(list,LB_SETCURSEL,0,0); }
+        afficher_modele();
+    }
+    unsafe fn inserer_modele() {
+        let Some(modele)=selection_modele() else { return; };
+        let Some((hwnd,edit))=state(|s|(s.hwnd,s.edit)) else { return; };
+        let contenu=get_text(edit);
+        if modele.contexte == super::studio_library::Contexte::Projet && !contenu.trim().is_empty() {
+            alert(hwnd,"Le modèle de fenêtre est un projet complet. Créez d'abord un document vide."); return;
+        }
+        let mut debut=0u32; let mut fin=0u32;
+        SendMessageW(edit,EM_GETSEL,&mut debut as *mut u32 as usize,&mut fin as *mut u32 as isize);
+        if debut == fin {
+            let unites: Vec<u16> = contenu.encode_utf16().collect();
+            let pos=(debut as usize).min(unites.len());
+            let ligne_debut=unites[..pos].iter().rposition(|c|*c == 10).map(|i|i+1).unwrap_or(0);
+            let mut ligne_fin=unites[pos..].iter().position(|c|*c == 10).map(|i|i+pos).unwrap_or(unites.len());
+            if ligne_fin > ligne_debut && unites[ligne_fin-1] == 13 { ligne_fin-=1; }
+            if !unites[ligne_debut..ligne_fin].iter().all(|c| [9,13,32].contains(c)) {
+                alert(hwnd,"Placez le curseur sur une ligne vide ou sélectionnez le texte à remplacer."); return;
+            }
+            SendMessageW(edit,EM_SETSEL,ligne_debut,ligne_fin as isize);
+        }
+        SendMessageW(edit,EM_REPLACESEL,1,wide(&super::texte_editeur(modele.code)).as_ptr() as isize);
+        SetFocus(edit); refresh();
+    }
     unsafe fn layout(hwnd: Handle) {
-        let Some((edit,list,log,status,guide,buttons)) = state(|s| (s.edit,s.list,s.log,s.status,s.guide,s.buttons.clone())) else { return; };
+        let Some((edit,list,search,detail,insert,log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons)) = state(|s| (s.edit,s.list,s.search,s.detail,s.insert,s.log,s.status,s.guide,s.title,s.subtitle,s.library_label,s.editor_label,s.log_label,s.buttons.clone())) else { return; };
         let mut rect = Rect {left:0,top:0,right:0,bottom:0}; GetClientRect(hwnd,&mut rect);
-        let w=rect.right.max(480); let h=rect.bottom.max(360); let side=200;
-        for (i,button) in buttons.iter().enumerate() { let row = i / 5; let col = i % 5; MoveWindow(*button, 8+(col as i32)*132, 8+(row as i32)*30, 126, 26, 1); }
-        MoveWindow(guide,8,72,side-12,46,1); MoveWindow(list,8,122,side-12,(h-152).max(80),1);
-        MoveWindow(edit,side,72,(w-side-8).max(100),(h-240).max(80),1);
-        MoveWindow(log,side,(h-160).max(160),(w-side-8).max(100),125,1);
-        MoveWindow(status,8,h-28,w-16,22,1);
+        let w=rect.right.max(760); let h=rect.bottom.max(600); let side=250;
+        MoveWindow(title,20,13,400,35,1);
+        MoveWindow(subtitle,22,49,w-44,22,1);
+        let width=((w-40-4*8)/5).min(172).max(100);
+        for (i,button) in buttons.iter().enumerate() { let row=i/5; let col=i%5; MoveWindow(*button,20+(col as i32)*(width+8),82+(row as i32)*36,width,30,1); }
+        let main_y=169; let main_x=20+side+16; let main_width=(w-main_x-20).max(100);
+        MoveWindow(library_label,20,main_y,side,20,1);
+        MoveWindow(guide,20,main_y+22,side,20,1);
+        MoveWindow(search,20,main_y+45,side,27,1);
+        let list_y=main_y+78; let list_height=(h-main_y-265).max(80);
+        MoveWindow(list,20,list_y,side,list_height,1);
+        MoveWindow(detail,20,list_y+list_height+8,side,95,1);
+        MoveWindow(insert,20,list_y+list_height+110,side,30,1);
+        MoveWindow(editor_label,main_x,main_y,main_width,20,1);
+        let log_height=142; let status_y=h-30; let log_y=status_y-log_height-10;
+        MoveWindow(edit,main_x,main_y+26,main_width,(log_y-main_y-53).max(80),1);
+        MoveWindow(log_label,main_x,log_y-22,main_width,18,1);
+        MoveWindow(log,main_x,log_y,main_width,log_height,1);
+        MoveWindow(status,20,status_y,w-40,22,1);
+    }
+    unsafe fn draw_button(item: &mut DrawItem) {
+        let accent = item.control_id as usize == ID_BUILD || item.control_id as usize == ID_RUN;
+        let pressed = item.state & 1 != 0;
+        let fill = if accent { if pressed { rgb(36,115,146) } else { rgb(43,146,177) } } else if pressed { rgb(44,58,78) } else { rgb(33,45,65) };
+        let border = if accent { rgb(80,194,211) } else { rgb(58,74,97) };
+        let brush=CreateSolidBrush(fill); let pen=CreatePen(0,1,border);
+        let old_brush=SelectObject(item.dc,brush); let old_pen=SelectObject(item.dc,pen);
+        RoundRect(item.dc,item.rect.left,item.rect.top,item.rect.right,item.rect.bottom,8,8);
+        SelectObject(item.dc,old_brush); SelectObject(item.dc,old_pen);
+        DeleteObject(brush); DeleteObject(pen);
+        let font=state(|s|s.theme.font_ui).unwrap_or(0);
+        let small=if item.control_id as usize == ID_ASSOCIER { CreateFontW(-12,0,0,0,500,0,0,0,1,0,0,5,0,wide("Segoe UI").as_ptr()) } else { 0 };
+        let selected=if small != 0 { small } else { font };
+        let old_font=if selected != 0 { SelectObject(item.dc,selected) } else { 0 };
+        SetTextColor(item.dc,if accent { rgb(255,255,255) } else { TEXT }); SetBkMode(item.dc,1);
+        let text=wide(&get_text(item.hwnd));
+        DrawTextW(item.dc,text.as_ptr(),-1,&mut item.rect,0x0001|0x0004|0x0020);
+        if item.state & 0x0010 != 0 {
+            let focus=Rect { left:item.rect.left+4, top:item.rect.top+4, right:item.rect.right-4, bottom:item.rect.bottom-4 };
+            DrawFocusRect(item.dc,&focus);
+        }
+        if old_font != 0 { SelectObject(item.dc,old_font); }
+        if small != 0 { DeleteObject(small); }
     }
     unsafe extern "system" fn edit_proc(hwnd: Handle,msg:u32,w:Wparam,l:Lparam)->Resultat {
         let old=state(|s|s.old_edit_proc).unwrap_or(0);
@@ -268,6 +428,20 @@ mod windows {
     }
     unsafe extern "system" fn proc(hwnd: Handle,msg:u32,w:Wparam,l:Lparam)->Resultat {
         match msg {
+            WM_GETMINMAXINFO => { if l != 0 { let info=&mut *(l as *mut MinMaxInfo); info.min_track.x=800; info.min_track.y=640; } return 0; }
+            WM_DRAWITEM => { if l != 0 { let item=&mut *(l as *mut DrawItem); if item.control_type == 4 { draw_button(item); return 1; } } }
+            WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
+                if let Some((edit,list,search,detail,log,status,guide,title,subtitle,library_label,editor_label,log_label,bg,panel,editor)) = state(|s| (s.edit,s.list,s.search,s.detail,s.log,s.status,s.guide,s.title,s.subtitle,s.library_label,s.editor_label,s.log_label,s.theme.background,s.theme.panel,s.theme.editor)) {
+                    let target=l as Handle; let dc=w as Handle;
+                    let (color,back,brush) = if target == edit || target == log || target == search || target == detail { (TEXT,EDIT_BACKGROUND,editor) }
+                        else if target == list { (TEXT,PANEL,panel) }
+                        else if target == title { (TEXT,BACKGROUND,bg) }
+                        else if target == library_label || target == editor_label || target == log_label { (ACCENT,BACKGROUND,bg) }
+                        else if target == status || target == guide || target == subtitle { (MUTED,BACKGROUND,bg) }
+                        else { (TEXT,BACKGROUND,bg) };
+                    SetTextColor(dc,color); SetBkColor(dc,back); return brush;
+                }
+            }
             WM_SIZE => { layout(hwnd); return 0; }
             WM_COMMAND => {
                 let id=w & 0xffff; let notification=(w >> 16) & 0xffff;
@@ -275,8 +449,12 @@ mod windows {
                     ID_NEW => new_file(), ID_OPEN => open(), ID_SAVE => { save(); },
                     ID_CHECK => start_task("check"), ID_BUILD => start_task("build"), ID_RUN => start_task("run"),
                     ID_ENV => { refresh(); }, ID_INSTALL => install_compiler(),
+                    ID_ASSOCIER => match inscrire_association() { Ok(()) => alert(hwnd,"Association enregistrée. Si Windows utilise déjà une autre application par défaut, choisissez Vex Studio dans les paramètres Windows."), Err(e) => alert(hwnd,&e) },
                     ID_FOLDER => { if let Some(path) = state(|s|s.path.clone()).flatten() { if let Some(dir) = path.parent() { if let Err(e)=Command::new("explorer.exe").arg(dir).spawn() { alert(hwnd,&e.to_string()); } } } else { alert(hwnd,"Enregistrez d'abord votre fichier."); } },
-                    ID_SNIPPETS if notification == 2 => { if let Some((list,edit))=state(|s|(s.list,s.edit)) { let index=SendMessageW(list,LB_GETCURSEL,0,0); if index != LB_ERR { if let Some((_,text))=SNIPPETS.get(index as usize) { SendMessageW(edit,EM_REPLACESEL,1,wide(text).as_ptr() as isize); SetFocus(edit); } } } },
+                    ID_SNIPPETS if notification == 2 => inserer_modele(),
+                    ID_SNIPPETS if notification == 1 => afficher_modele(),
+                    ID_SEARCH if notification == 0x0300 => filtrer_modeles(),
+                    ID_INSERT => inserer_modele(),
                     ID_EDIT => { refresh(); }, _ => ()
                 }
                 return 0;
@@ -298,22 +476,64 @@ mod windows {
     }
     pub fn run() { unsafe {
         let instance=GetModuleHandleW(ptr::null()); let class=wide("VexStudioWindow");
-        let wc=WindowClass {style:3,proc:Some(proc),extra_class:0,extra_window:0,instance,icon:0,cursor:LoadCursorW(0,32512usize as *const u16),brush:6,menu:ptr::null(),name:class.as_ptr()};
+        let background=CreateSolidBrush(BACKGROUND); let panel=CreateSolidBrush(PANEL); let editor=CreateSolidBrush(EDIT_BACKGROUND);
+        let font_ui=CreateFontW(-16,0,0,0,500,0,0,0,1,0,0,5,0,wide("Segoe UI").as_ptr());
+        let font_code=CreateFontW(-17,0,0,0,400,0,0,0,1,0,0,5,0,wide("Consolas").as_ptr());
+        let font_title=CreateFontW(-28,0,0,0,700,0,0,0,1,0,0,5,0,wide("Segoe UI").as_ptr());
+        let font_section=CreateFontW(-13,0,0,0,700,0,0,0,1,0,0,5,0,wide("Segoe UI").as_ptr());
+        let wc=WindowClass {style:3,proc:Some(proc),extra_class:0,extra_window:0,instance,icon:LoadIconW(instance,1usize as *const u16),cursor:LoadCursorW(0,32512usize as *const u16),brush:background,menu:ptr::null(),name:class.as_ptr()};
         if RegisterClassW(&wc)==0 { return; }
-        let hwnd=CreateWindowExW(0,class.as_ptr(),wide("Vex Studio").as_ptr(),0x00cf0000,0x80000000u32 as i32,0x80000000u32 as i32,1000,700,0,0,instance,ptr::null_mut());
+        let hwnd=CreateWindowExW(0,class.as_ptr(),wide("Vex Studio").as_ptr(),0x00cf0000,0x80000000u32 as i32,0x80000000u32 as i32,1100,760,0,0,instance,ptr::null_mut());
         if hwnd==0 { return; }
-        let buttons=[(ID_NEW,"Nouveau"),(ID_OPEN,"Ouvrir"),(ID_SAVE,"Sauvegarder"),(ID_CHECK,"Vérifier"),(ID_BUILD,"Compiler"),(ID_RUN,"Lancer"),(ID_FOLDER,"Dossier"),(ID_ENV,"Environnement"),(ID_INSTALL,"Installer TCC")].iter().map(|(id,title)|control(instance,hwnd,"BUTTON",title,0,*id)).collect();
+        let buttons: Vec<Handle> = [(ID_NEW,"Nouveau"),(ID_OPEN,"Ouvrir"),(ID_SAVE,"Enregistrer"),(ID_CHECK,"Vérifier"),(ID_BUILD,"Compiler"),(ID_RUN,"Lancer"),(ID_FOLDER,"Dossier"),(ID_ENV,"Environnement"),(ID_INSTALL,"Installer TCC"),(ID_ASSOCIER,"Associer les fichiers .vx")].iter().map(|(id,title)|control(instance,hwnd,"BUTTON",title,BS_OWNERDRAW,*id)).collect();
         let edit=control(instance,hwnd,"EDIT","",WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN,ID_EDIT);
         let list=control(instance,hwnd,"LISTBOX","",WS_BORDER|WS_VSCROLL|1,ID_SNIPPETS);
+        let search=control(instance,hwnd,"EDIT","",WS_BORDER,ID_SEARCH);
+        SendMessageW(search,EM_SETCUEBANNER,0,wide("Rechercher un modèle...").as_ptr() as isize);
+        let detail=control(instance,hwnd,"EDIT","",WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_READONLY,111);
+        let insert=control(instance,hwnd,"BUTTON","Insérer le modèle",BS_OWNERDRAW,ID_INSERT);
         let log=control(instance,hwnd,"EDIT","",WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_READONLY,102);
         let status=control(instance,hwnd,"STATIC","",0,103);
-        let guide=control(instance,hwnd,"STATIC","Double-clic : insérer\r\nat X, Y ; size largeurxhauteur",0,104);
-        for (name,_) in SNIPPETS { SendMessageW(list,LB_ADDSTRING,0,wide(name).as_ptr() as isize); }
+        let guide=control(instance,hwnd,"STATIC","Choisissez un modèle puis insérez-le",0,104);
+        let title=control(instance,hwnd,"STATIC","VEX STUDIO",0,105);
+        let subtitle=control(instance,hwnd,"STATIC","Votre espace pour créer des applications Windows natives",0,106);
+        let library_label=control(instance,hwnd,"STATIC","BIBLIOTHÈQUE",0,107);
+        let editor_label=control(instance,hwnd,"STATIC","ÉDITEUR",0,108);
+        let log_label=control(instance,hwnd,"STATIC","SORTIE",0,109);
+        for button in &buttons { SendMessageW(*button,WM_SETFONT,font_ui as usize,1); }
+        SendMessageW(insert,WM_SETFONT,font_ui as usize,1);
+        for control in [list,search,detail,guide,status,subtitle] { SendMessageW(control,WM_SETFONT,font_ui as usize,1); }
+        for control in [edit,log] { SendMessageW(control,WM_SETFONT,font_code as usize,1); }
+        SendMessageW(title,WM_SETFONT,font_title as usize,1);
+        for control in [library_label,editor_label,log_label] { SendMessageW(control,WM_SETFONT,font_section as usize,1); }
         let (sender,receiver)=mpsc::channel();
-        STATE.with(|s| *s.borrow_mut()=Some(State { hwnd,edit,list,log,status,guide,buttons,old_edit_proc:0,path:None,busy:false,sender,receiver }));
+        STATE.with(|s| *s.borrow_mut()=Some(State { hwnd,edit,list,search,detail,insert,visible:Vec::new(),log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons,theme:Theme { background,panel,editor,font_ui },old_edit_proc:0,path:None,busy:false,sender,receiver }));
         let old=SetWindowLongPtrW(edit,-4,edit_proc as *const () as isize); change(|s|s.old_edit_proc=old);
-        layout(hwnd); refresh(); SetTimer(hwnd,1,150,0); ShowWindow(hwnd,1); UpdateWindow(hwnd);
-        let mut msg:Message=std::mem::zeroed(); while GetMessageW(&mut msg,0,0,0)>0 { TranslateMessage(&msg); DispatchMessageW(&msg); }
+        if let Some(arg) = env::args_os().nth(1) {
+            if !arg.is_empty() {
+                let path = PathBuf::from(arg);
+                if path.extension().map(|ext| ext.eq_ignore_ascii_case("vx")).unwrap_or(false) {
+                    let _ = charger_fichier(path);
+                }
+            }
+        }
+        filtrer_modeles(); layout(hwnd); refresh(); SetTimer(hwnd,1,150,0); ShowWindow(hwnd,1); UpdateWindow(hwnd); SetFocus(edit);
+        let mut msg:Message=std::mem::zeroed();
+        while GetMessageW(&mut msg,0,0,0)>0 {
+            if msg.message == WM_KEYDOWN && (msg.hwnd == hwnd || IsChild(hwnd,msg.hwnd) != 0) {
+                let ctrl = GetKeyState(0x11) < 0; let shift = GetKeyState(0x10) < 0; let alt = GetKeyState(0x12) < 0;
+                if !shift && !alt {
+                    if ctrl && msg.wparam == 0x41 {
+                        let target=if msg.hwnd == search || msg.hwnd == detail || msg.hwnd == log { msg.hwnd } else { edit };
+                        SendMessageW(target,EM_SETSEL,0,-1); SetFocus(target); continue;
+                    }
+                    let command = if ctrl { match msg.wparam { 0x53 => ID_SAVE, 0x4f => ID_OPEN, 0x4e => ID_NEW, 0x42 => ID_BUILD, _ => 0 } } else if msg.wparam == 0x74 { ID_RUN } else { 0 };
+                    if command != 0 { if (msg.lparam as usize & (1 << 30)) == 0 { SendMessageW(hwnd,WM_COMMAND,command,0); } continue; }
+                }
+            }
+            TranslateMessage(&msg); DispatchMessageW(&msg);
+        }
+        for object in [background,panel,editor,font_ui,font_code,font_title,font_section] { if object != 0 { DeleteObject(object); } }
     } }
 }
 #[cfg(windows)]

@@ -1,0 +1,19 @@
+window "Texte dynamique" size 480x260 light
+    input nom "Votre nom" at 20, 20 width 200
+    text message "En attente" at 20, 60
+    button modifier "Mettre a jour" at 20, 100
+        set text of message to "Bonjour {nom}"
+        set text of modifier to "Modifie"
+        set text of nom to "Nouveau"
+        set text of status to "Termine"
+        hide nom
+        hide status
+        disable modifier
+    button "Reinitialiser" at 160, 100
+        show nom
+        show status
+        enable modifier
+        set text of modifier to "Mettre a jour"
+    status "Pret" at bottom
+    on start
+        set text of nom to "Claire"

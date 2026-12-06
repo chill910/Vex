@@ -1,0 +1,21 @@
+window "Carte Vex" size 560x390 light
+    panel carte at 12, 12 size 500x270 bg #102030 border #D0A040 border_width 2
+    text titre "Mes notes" at 25, 25 color gold bg #102030 padding 2 font "Segoe UI" size 20 bold italic
+    textarea notes at 25, 65 size 360x100 color white bg #314051 padding 6 font "Segoe UI" size 15
+    list elements at 25, 185 size 240x75 color white bg #314051 font "Segoe UI" size 14
+    button enregistrer "Enregistrer" at 400, 65 color white bg #256a8b border gold padding 2 font "Segoe UI" size 14 bold
+        save input notes to dialog
+        set text of titre to "Notes enregistrees"
+        set color of titre to red
+        set bg of carte to #202020
+    button ouvrir "Ouvrir" at 400, 105 color white bg #256a8b font "Segoe UI" size 14
+        load input notes from dialog
+    button vider "Vider liste" at 400, 145
+        clear list elements
+    on start
+        add "Element initial" to list elements
+    on key "Escape"
+        clear list elements
+        set bg of notes to #504030
+        set color of titre to red
+        set bg of carte to #202020
