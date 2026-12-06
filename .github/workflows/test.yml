@@ -36,6 +36,14 @@ jobs:
         run: |
           try { .\tests\checklist_windows.ps1 -Executable .\examples\checklist.exe }
           catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+      - name: Vérifier la checklist avec TinyCC
+        shell: pwsh
+        run: |
+          & .\install.ps1 -CompilerOnly
+          & .\target\release\vex.exe build .\examples\checklist.vx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          try { .\tests\checklist_windows.ps1 -Executable .\examples\checklist.exe }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
       - name: Vérifier les événements clavier
         shell: pwsh
         run: |
