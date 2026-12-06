@@ -1,6 +1,8 @@
 mod expressions;
 #[cfg(test)]
 mod studio_library;
+#[cfg(test)]
+mod studio_design;
 use std::collections::{HashMap, HashSet};
 use expressions::Type;
 use std::env;
@@ -1210,6 +1212,22 @@ mod tests {
         assert_eq!(tokens("close #abcdef").unwrap(),vec!["close"]);
         assert_eq!(tokens("#abcdef").unwrap(),Vec::<String>::new());
         assert!(parse(&[root,line(4,"on start"),line(8,"clear list absent")]).is_err());
+    }
+    #[test] fn constructeur_visuel_genere_du_vex_valide() {
+        let source="window \"Test\" size 720x480 light\n";
+        for kind in 0..studio_design::TYPES.len() { for style in 0..studio_design::STYLES.len() {
+            let code=studio_design::ajouter(source,kind,style,20,30).unwrap();
+            let lignes: Vec<Line>=code.lines().map(|raw| line(raw.len()-raw.trim_start().len(),raw.trim_start())).collect();
+            generate(&parse(&lignes).unwrap_or_else(|e|panic!("outil {kind}, style {style} : {e}"))).unwrap();
+            let changed=studio_design::deplacer(&code,0,60,80).unwrap();
+            let lignes: Vec<Line>=changed.lines().map(|raw| line(raw.len()-raw.trim_start().len(),raw.trim_start())).collect();
+            parse(&lignes).unwrap();
+            if [0,1,2,3,6,8].contains(&kind) {
+                let changed=studio_design::modifier(&changed,0,None,None,Some(style)).unwrap();
+                let lignes: Vec<Line>=changed.lines().map(|raw| line(raw.len()-raw.trim_start().len(),raw.trim_start())).collect();
+                parse(&lignes).unwrap();
+            }
+        } }
     }
     #[test] fn checklist_syntaxe_et_validation() {
         let mut lignes=Vec::new();

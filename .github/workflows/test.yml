@@ -122,3 +122,9 @@ jobs:
           $studio = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.exe'
           try { .\tests\studio_bibliotheque.ps1 -Studio $studio }
           catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+      - name: Vérifier le constructeur graphique de Studio
+        shell: pwsh
+        run: |
+          $studio = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.exe'
+          try { .\tests\studio_interface.ps1 -Studio $studio }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
