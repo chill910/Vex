@@ -11,6 +11,8 @@ public static class VexWin32 {
     public static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)]
     public static extern IntPtr SendMessage(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet=CharSet.Unicode)]
+    public static extern IntPtr SendMessageText(IntPtr hwnd, uint message, IntPtr wparam, StringBuilder lparam);
     [DllImport("user32.dll")]
     public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")]
@@ -19,13 +21,16 @@ public static class VexWin32 {
 '@
 function Texte([IntPtr]$Handle) {
     $buffer = New-Object System.Text.StringBuilder 512
-    [void][VexWin32]::GetWindowText($Handle, $buffer, $buffer.Capacity)
+    [void][VexWin32]::SendMessageText($Handle, 0x000D, [IntPtr]$buffer.Capacity, $buffer)
     return $buffer.ToString()
 }
 function Controle([IntPtr]$Parent, [string]$Classe, [string]$Titre) {
-    $handle = [VexWin32]::FindWindowEx($Parent, [IntPtr]::Zero, $Classe, $Titre)
-    if ($handle -eq [IntPtr]::Zero) { throw "Controle introuvable : $Classe / $Titre" }
-    return $handle
+    $handle = [IntPtr]::Zero
+    while ($true) {
+        $handle = [VexWin32]::FindWindowEx($Parent, $handle, $Classe, $null)
+        if ($handle -eq [IntPtr]::Zero) { throw "Controle introuvable : $Classe / $Titre" }
+        if ((Texte $handle) -ceq $Titre) { return $handle }
+    }
 }
 $process = Start-Process -FilePath (Resolve-Path -LiteralPath $Executable).ProviderPath -PassThru
 try {
