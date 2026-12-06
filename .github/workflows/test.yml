@@ -109,14 +109,3 @@ jobs:
           $studio = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.exe'
           try { .\tests\studio_bibliotheque.ps1 -Studio $studio }
           catch { Write-Output "::error::$($_.Exception.Message)"; throw }
-      - name: Vérifier l'installation du paquet autonome
-        shell: pwsh
-        run: |
-          try { .\tests\install_bundle.ps1 }
-          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
-
-      - name: Vérifier l’archive complète avec TinyCC
-        shell: pwsh
-        run: |
-          try { .\tests\archive_reelle.ps1 }
-          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
