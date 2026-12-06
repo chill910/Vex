@@ -58,7 +58,7 @@ vex build .\examples\bonjour.vx
 .\examples\bonjour.exe
 ```
 
-`vex check` vérifie le programme sans compiler le C. `vex build` écrit l'exécutable à côté de la source. `vex run` compile et lance un exécutable temporaire, puis le supprime après sa fermeture. `vex version` affiche la version. Sans installation, utilisez `.\target\release\vex.exe` à la place de `vex`.
+`vex check` vérifie le programme sans compiler le C. `vex build` écrit l'exécutable à côté de la source. Pour choisir un dossier existant : `vex build fichier.vx --out dossier` (ou `vex build --out dossier fichier.vx`). `vex run` compile et lance un exécutable temporaire, puis le supprime après sa fermeture. `vex version` affiche la version. Sans installation, utilisez `.\target\release\vex.exe` à la place de `vex`.
 
 ## Vex Studio
 
@@ -66,7 +66,7 @@ Ouvrez Studio depuis un raccourci ou avec `vex_studio`. Recherchez un modèle da
 
 ### Construire une interface
 
-Cliquez sur **Interface** à côté de **Code**. Choisissez un type de contrôle et un des styles proposés, puis cliquez sur **Ajouter**. Dans un document vide, cette action crée aussi une fenêtre. Sélectionnez un élément dans l'aperçu et faites-le glisser pour modifier ses coordonnées ; le code est mis à jour immédiatement. Pour un élément sélectionné, modifiez son texte ou sa taille puis cliquez sur **Appliquer**. Cliquez sur le fond de l’aperçu pour modifier le titre et la taille de la fenêtre. Le bouton **Style** remplace les styles existants de cet élément par le style choisi ; **Standard** les supprime. Les cases, listes déroulantes et checklists n'acceptent pas de style personnalisé : le style choisi n'est pas appliqué à leur création.
+Cliquez sur **Interface** à côté de **Code**. Choisissez un type de contrôle et un des styles proposés, puis cliquez sur **Ajouter**. Dans un document vide, cette action crée aussi une fenêtre. Sélectionnez un élément dans l'aperçu et faites-le glisser pour modifier ses coordonnées ; le code est mis à jour immédiatement. Pour un élément sélectionné, modifiez son texte ou sa taille puis cliquez sur **Appliquer**. Cliquez sur le fond de l’aperçu pour modifier le titre et la taille de la fenêtre. Les champs de couleurs acceptent `#RRGGBB` ou un nom reconnu ; **Appliquer couleurs** modifie uniquement les couleurs renseignées. Le bouton **Style** remplace les styles existants de cet élément par le style choisi ; **Standard** les supprime. Les cases, listes déroulantes et checklists n'acceptent pas de style personnalisé : le style choisi n'est pas appliqué à leur création.
 
 L'aperçu est schématique : il n'exécute pas les actions et ne reproduit pas parfaitement les contrôles, polices ou bordures Windows. Les champs texte et taille laissés vides ne modifient pas ces propriétés. Les boutons et textes ont une taille fixe dans leur déclaration ; leurs actions, les événements et les autres propriétés restent à modifier dans **Code**. Les projets utilisant `import` ne sont pas modifiés par le constructeur. Il ne crée pas de véritables menus Windows, qui ne sont pas encore pris en charge par le langage.
 

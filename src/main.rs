@@ -1511,7 +1511,7 @@ mod tests {
     }
     #[test] fn tous_les_modeles_studio_sont_valides() {
         use crate::studio_library::{Contexte, MODELES};
-        let base = "window \"Test\" size 720x480 light\n    set compteur = 0\n    input nom \"Nom\" at 20, 20 width 200\n    textarea notes at 20, 50 size 200x100\n    text message \"Texte\" at 20, 160\n    text titre \"Titre\" at 20, 190 color red\n    list elements at 20, 220 size 200x100\n    checklist taches at 20, 330 size 200x100\n    dropdown choix [\"Un\", \"Deux\"] at 230, 20 width 120\n    checkbox actif \"Actif\" at 230, 50 checked\n    button action \"Action\" at 230, 80\n        popup \"Test\" \"OK\"\n    status \"Pret\" at bottom\n";
+        let base = "window \"Test\" size 720x480 light\n    set compteur = 0\n    set selection = \"\"\n    input nom \"Nom\" at 20, 20 width 200\n    textarea notes at 20, 50 size 200x100\n    text message \"Texte\" at 20, 160\n    text titre \"Titre\" at 20, 190 color red\n    list elements at 20, 220 size 200x100\n    checklist taches at 20, 330 size 200x100\n    dropdown choix [\"Un\", \"Deux\"] at 230, 20 width 120\n    checkbox actif \"Actif\" at 230, 50 checked\n    button action \"Action\" at 230, 80\n        popup \"Test\" \"OK\"\n    status \"Pret\" at bottom\n";
         for modele in MODELES {
             if modele.contexte == Contexte::Import { continue; }
             let source = match modele.contexte {
