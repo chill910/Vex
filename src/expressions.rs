@@ -5,6 +5,9 @@ pub enum Type { Nombre, Texte, Booleen }
 
 pub struct Expression { pub kind: Type, pub c: String }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlType { List, Checklist }
+
 pub fn c_string(s: &str) -> String {
     let mut out = String::from("\"");
     for byte in s.bytes() {
@@ -20,13 +23,17 @@ pub fn c_string(s: &str) -> String {
 }
 
 pub fn parse(words: &[String], symbols: &HashMap<String, Type>) -> Result<Expression, String> {
-    let mut parser = Parser { words, pos: 0, symbols };
+    parse_controls(words, symbols, &HashMap::new())
+}
+
+pub fn parse_controls(words: &[String], symbols: &HashMap<String, Type>, controls: &HashMap<String, ControlType>) -> Result<Expression, String> {
+    let mut parser = Parser { words, pos: 0, symbols, controls };
     let value = parser.expression(0)?;
     if parser.pos != words.len() { return Err(format!("élément inattendu dans l'expression : {}", words[parser.pos])); }
     Ok(value)
 }
 
-struct Parser<'a> { words: &'a [String], pos: usize, symbols: &'a HashMap<String, Type> }
+struct Parser<'a> { words: &'a [String], pos: usize, symbols: &'a HashMap<String, Type>, controls: &'a HashMap<String, ControlType> }
 impl Parser<'_> {
     fn expression(&mut self, minimum: u8) -> Result<Expression, String> {
         let mut left = self.primary()?;
@@ -63,6 +70,31 @@ impl Parser<'_> {
     fn primary(&mut self) -> Result<Expression, String> {
         let word = self.words.get(self.pos).ok_or("expression incomplète")?;
         self.pos += 1;
+        if ["selected_text", "selected_index", "count"].contains(&word.as_str()) && self.words.get(self.pos).map(String::as_str) == Some("of") {
+            if self.words.get(self.pos).map(String::as_str) != Some("of") { return Err(format!("of attendu après {word}")); }
+            self.pos += 1;
+            let name=self.words.get(self.pos).ok_or("nom de liste attendu")?;
+            if !self.controls.contains_key(name) { return Err(format!("liste ou checklist inconnue : {name}")); }
+            self.pos += 1;
+            return Ok(match word.as_str() {
+                "selected_text" => Expression { kind:Type::Texte, c:format!("vex_selected_text(field_{name}, selected_{name}, sizeof(selected_{name}))") },
+                "selected_index" => Expression { kind:Type::Nombre, c:format!("((double)SendMessageA(field_{name}, LB_GETCURSEL, 0, 0))") },
+                _ => Expression { kind:Type::Nombre, c:format!("((double)SendMessageA(field_{name}, LB_GETCOUNT, 0, 0))") },
+            });
+        }
+        if word == "is_checked" && self.words.get(self.pos).map(String::as_str) == Some("(") {
+            if self.words.get(self.pos).map(String::as_str) != Some("(") { return Err("parenthèse ouvrante attendue après is_checked".into()); }
+            self.pos+=1;
+            let name=self.words.get(self.pos).ok_or("nom de checklist attendu")?;
+            if self.controls.get(name) != Some(&ControlType::Checklist) { return Err(format!("checklist inconnue : {name}")); }
+            self.pos+=1;
+            if self.words.get(self.pos).map(String::as_str) != Some(",") { return Err("virgule attendue dans is_checked".into()); }
+            self.pos+=1; let index=self.expression(0)?;
+            if index.kind != Type::Nombre { return Err("is_checked attend un indice numérique".into()); }
+            if self.words.get(self.pos).map(String::as_str) != Some(")") { return Err("parenthèse fermante attendue après is_checked".into()); }
+            self.pos+=1;
+            return Ok(Expression { kind:Type::Booleen, c:format!("vex_is_checked(field_{name}, {})",index.c) });
+        }
         if word == "file_exists" {
             if self.words.get(self.pos).map(String::as_str) != Some("(") { return Err("parenthèse ouvrante attendue après file_exists".into()); }
             self.pos += 1;

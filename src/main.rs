@@ -4,7 +4,7 @@ mod studio_library;
 #[cfg(test)]
 mod studio_design;
 use std::collections::{HashMap, HashSet};
-use expressions::Type;
+use expressions::{Type, ControlType};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -163,7 +163,7 @@ fn parse_style(line: &Line, words: &[String], dark: bool) -> Result<Style,String
     Ok(style)
 }
 #[derive(Debug)]
-enum Action { SaveChecklist(String,String,Option<String>), LoadChecklist(String,String), AddChecklist(String,String,bool), ClearChecklist(String), RemoveChecklist(String), AddList(String,String), RemoveList(String), StyleColor(String,bool,u32), ClearList(String), Beep(Vec<String>,Vec<String>), Move(String,u32,u32), Resize(String,u32,u32), SetText(String,String), Visible(String,bool), Enabled(String,bool), EditFile(bool,String,Option<String>), WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
+enum Action { Focus(String), SetItem(String,Vec<String>,String), SetChecked(String,Vec<String>,Vec<String>), InsertItem(String,Vec<String>,String,bool,bool), SaveChecklist(String,String,Option<String>), LoadChecklist(String,String), AddChecklist(String,String,bool), ClearChecklist(String), RemoveChecklist(String), AddList(String,String), RemoveList(String), StyleColor(String,bool,u32), ClearList(String), Beep(Vec<String>,Vec<String>), Move(String,u32,u32), Resize(String,u32,u32), SetText(String,String), Visible(String,bool), Enabled(String,bool), EditFile(bool,String,Option<String>), WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
 #[derive(Debug)]
 enum Control {
     Panel(String,u32,u32,u32,u32),
@@ -173,6 +173,8 @@ enum Control {
     Dropdown(String,Vec<String>,u32,u32,u32), List(String,u32,u32,u32,u32), Checklist(String,u32,u32,u32,u32), Status(String),
     Shortcut(u32,u8,Vec<Action>), Start(Vec<Action>), Timer(u32,bool,Vec<Action>), Close(Vec<Action>), Event(String,String,Vec<Action>),
 }
+#[derive(Clone,Copy,Debug)]
+enum InterpControl { Text, Checkbox, Dropdown, List, Status }
 #[derive(Debug)]
 struct Program { title: String, width: u32, height: u32, dark: bool, controls: Vec<Control>, variables: HashMap<String,Type>, styles: HashMap<String,Style> }
 fn actions(control: &Control) -> Option<&Vec<Action>> {
@@ -213,6 +215,10 @@ fn parse_action_block(lines: &[Line], index: &mut usize, indent: usize) -> Resul
             }
             "while" if w.len() >= 2 => Action::While(w[1..].to_vec(),nested_actions(lines,index,line)?),
             "repeat" if w.len() >= 3 && w.last().map(String::as_str) == Some("times") => Action::Repeat(w[1..w.len()-1].to_vec(),nested_actions(lines,index,line)?),
+            "set" if w.len()==7 && w[1]=="item" && w[3]=="of" && w[5]=="to" => Action::SetItem(w[4].clone(),vec![w[2].clone()],literal(line,&w[6])?.into()),
+            "set" if w.len()>=9 && w[1]=="checked" && w[2]=="of" && w[3]=="item" && w[5]=="of" && w[7]=="to" => Action::SetChecked(w[6].clone(),vec![w[4].clone()],w[8..].to_vec()),
+            "insert" if w.len()==7 && w[2]=="at" && w[4]=="into" && ["list","checklist"].contains(&w[5].as_str()) => Action::InsertItem(w[6].clone(),vec![w[3].clone()],literal(line,&w[1])?.into(),w[5]=="checklist",false),
+            "insert" if w.len()==8 && w[2]=="checked" && w[3]=="at" && w[5]=="into" && w[6]=="checklist" => Action::InsertItem(w[7].clone(),vec![w[4].clone()],literal(line,&w[1])?.into(),true,true),
             "set" if w.len() >= 4 && w[2] == "=" => Action::Assign(w[1].clone(),w[3..].to_vec()),
             "beep" if w.len() >= 4 => {
                 let comma=w.iter().position(|v|v==",").ok_or_else(||err(line,"virgule attendue pour beep"))?;
@@ -238,6 +244,7 @@ fn parse_action_block(lines: &[Line], index: &mut usize, indent: usize) -> Resul
             "show" | "hide" if w.len()==2 => Action::Visible(w[1].clone(),w[0]=="show"),
             "enable" | "disable" if w.len()==2 => Action::Enabled(w[1].clone(),w[0]=="enable"),
             "close" if w.len()==1 => Action::Close,
+            "focus" if w.len()==2 => Action::Focus(w[1].clone()),
             "add" if w.len()==5 && w[2]=="to" && w[3]=="list" => Action::AddList(w[4].clone(),literal(line,&w[1])?.into()),
             "remove" if w.len()==5 && w[1]=="selected" && w[2]=="from" && w[3]=="list" => Action::RemoveList(w[4].clone()),
             "add" if w.len()==9 && w[1]=="input" && w[3]=="with" && w[4]=="dropdown" && w[6]=="to" && w[7]=="list" => Action::AddTask(w[2].clone(),w[5].clone(),w[8].clone()),
@@ -412,6 +419,7 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
             _ => ()
         }
     }
+    let controls: HashMap<String,ControlType> = lists.iter().map(|n|(n.clone(),ControlType::List)).chain(checklists.iter().map(|n|(n.clone(),ControlType::Checklist))).collect();
     for control in &program.controls {
         if let Control::Shortcut(key,mods,_) = control { if !shortcut_names.insert((*key,*mods)) { return Err("raccourci déjà déclaré".into()); } }
         if let Control::Event(kind,name,_) = control {
@@ -420,46 +428,60 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
             if !event_names.insert((kind.clone(),name.clone())) { return Err(format!("événement {kind} déjà déclaré pour {name}")); }
         }
         if let Some(list) = actions(control) {
-            validate_actions(list,&program.variables,&inputs,&checkboxes,&dropdowns,&lists,&checklists,&ui_names,&text_targets,&program.styles,matches!(control,Control::Close(_)))?;
+            validate_actions(list,&program.variables,&controls,&inputs,&checkboxes,&dropdowns,&lists,&checklists,&ui_names,&text_targets,&program.styles,matches!(control,Control::Close(_)))?;
         }
     }
     Ok(program)
 }
-fn validate_actions(list: &[Action], variables: &HashMap<String,Type>, inputs: &HashSet<String>, checkboxes: &HashSet<String>, dropdowns: &HashSet<String>, lists: &HashSet<String>, checklists: &HashSet<String>, ui_names: &HashSet<String>, text_targets: &HashSet<String>, styles: &HashMap<String,Style>, in_close: bool) -> Result<(),String> {
+fn validate_actions(list: &[Action], variables: &HashMap<String,Type>, controls: &HashMap<String,ControlType>, inputs: &HashSet<String>, checkboxes: &HashSet<String>, dropdowns: &HashSet<String>, lists: &HashSet<String>, checklists: &HashSet<String>, ui_names: &HashSet<String>, text_targets: &HashSet<String>, styles: &HashMap<String,Style>, in_close: bool) -> Result<(),String> {
     for action in list { match action {
+        Action::SetItem(name,index,text) => {
+            if !controls.contains_key(name) { return Err(format!("liste ou checklist inconnue : {name}")); }
+            if expressions::parse_controls(index,variables,controls)?.kind != Type::Nombre { return Err("indice numérique attendu".into()); }
+            let allowed=ui_names.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(text,&allowed)?;
+        },
+        Action::SetChecked(name,index,checked) => {
+            if !checklists.contains(name) { return Err(format!("checklist inconnue : {name}")); }
+            if expressions::parse_controls(index,variables,controls)?.kind != Type::Nombre || expressions::parse_controls(checked,variables,controls)?.kind != Type::Booleen { return Err("set checked attend un indice numérique et une valeur booléenne".into()); }
+        },
+        Action::InsertItem(name,index,text,checklist,_) => {
+            if if *checklist { !checklists.contains(name) } else { !lists.contains(name) } { return Err(format!("liste de type incorrect ou inconnue : {name}")); }
+            if expressions::parse_controls(index,variables,controls)?.kind != Type::Nombre { return Err("indice numérique attendu".into()); }
+            let allowed=ui_names.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(text,&allowed)?;
+        },
         Action::SaveChecklist(name,_,checkbox) => { if !checklists.contains(name) { return Err(format!("checklist inconnue : {name}")); } if let Some(name) = checkbox { if !checkboxes.contains(name) { return Err(format!("case inconnue : {name}")); } } },
         Action::LoadChecklist(name,_) => if !checklists.contains(name) { return Err(format!("checklist inconnue : {name}")); },
-        Action::AddChecklist(name,text,_) => { if !checklists.contains(name) { return Err(format!("checklist inconnue : {name}")); } let allowed=inputs.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(text,&allowed)?; },
+        Action::AddChecklist(name,text,_) => { if !checklists.contains(name) { return Err(format!("checklist inconnue : {name}")); } let allowed=ui_names.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(text,&allowed)?; },
         Action::ClearChecklist(name) | Action::RemoveChecklist(name) => if !checklists.contains(name) { return Err(format!("checklist inconnue : {name}")); },
-        Action::AddList(name,text) => { if !lists.contains(name) { return Err(format!("liste inconnue : {name}")); } let allowed=inputs.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(text,&allowed)?; },
+        Action::AddList(name,text) => { if !lists.contains(name) { return Err(format!("liste inconnue : {name}")); } let allowed=ui_names.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(text,&allowed)?; },
         Action::RemoveList(name) => if !lists.contains(name) { return Err(format!("liste inconnue : {name}")); },
         Action::StyleColor(name,_,_) => if !styles.contains_key(name) { return Err(format!("contrôle sans style ou inconnu : {name}")); },
         Action::ClearList(name) => if !lists.contains(name) { return Err(format!("liste inconnue : {name}")); },
-        Action::Beep(freq,duration) => { if expressions::parse(freq,variables)?.kind != Type::Nombre || expressions::parse(duration,variables)?.kind != Type::Nombre { return Err("beep attend une fréquence et une durée numériques".into()); } },
+        Action::Beep(freq,duration) => { if expressions::parse_controls(freq,variables,controls)?.kind != Type::Nombre || expressions::parse_controls(duration,variables,controls)?.kind != Type::Nombre { return Err("beep attend une fréquence et une durée numériques".into()); } },
         Action::EditFile(_,name,_) => if !inputs.contains(name) { return Err(format!("champ inconnu : {name}")); },
-        Action::WriteFile(_,_,content) => { if expressions::parse(content,variables)?.kind != Type::Texte { return Err("le contenu du fichier doit être un texte".into()); } },
+        Action::WriteFile(_,_,content) => { if expressions::parse_controls(content,variables,controls)?.kind != Type::Texte { return Err("le contenu du fichier doit être un texte".into()); } },
         Action::If(branches,otherwise) => {
             for (condition,body) in branches {
-                if expressions::parse(condition,variables)?.kind != Type::Booleen { return Err("condition if non booléenne".into()); }
-                validate_actions(body,variables,inputs,checkboxes,dropdowns,lists,checklists,ui_names,text_targets,styles,in_close)?;
+                if expressions::parse_controls(condition,variables,controls)?.kind != Type::Booleen { return Err("condition if non booléenne".into()); }
+                validate_actions(body,variables,controls,inputs,checkboxes,dropdowns,lists,checklists,ui_names,text_targets,styles,in_close)?;
             }
-            validate_actions(otherwise,variables,inputs,checkboxes,dropdowns,lists,checklists,ui_names,text_targets,styles,in_close)?;
+            validate_actions(otherwise,variables,controls,inputs,checkboxes,dropdowns,lists,checklists,ui_names,text_targets,styles,in_close)?;
         }
         Action::While(condition,body) => {
-            if expressions::parse(condition,variables)?.kind != Type::Booleen { return Err("condition while non booléenne".into()); }
-            validate_actions(body,variables,inputs,checkboxes,dropdowns,lists,checklists,ui_names,text_targets,styles,in_close)?;
+            if expressions::parse_controls(condition,variables,controls)?.kind != Type::Booleen { return Err("condition while non booléenne".into()); }
+            validate_actions(body,variables,controls,inputs,checkboxes,dropdowns,lists,checklists,ui_names,text_targets,styles,in_close)?;
         }
         Action::Repeat(count,body) => {
-            if expressions::parse(count,variables)?.kind != Type::Nombre { return Err("nombre de répétitions non numérique".into()); }
-            validate_actions(body,variables,inputs,checkboxes,dropdowns,lists,checklists,ui_names,text_targets,styles,in_close)?;
+            if expressions::parse_controls(count,variables,controls)?.kind != Type::Nombre { return Err("nombre de répétitions non numérique".into()); }
+            validate_actions(body,variables,controls,inputs,checkboxes,dropdowns,lists,checklists,ui_names,text_targets,styles,in_close)?;
         }
             Action::Assign(name,words) => {
                 let expected = variables.get(name).ok_or_else(|| format!("variable inconnue : {name}"))?;
-                if expressions::parse(words,variables)?.kind != *expected { return Err(format!("type incompatible pour {name}")); }
+                if expressions::parse_controls(words,variables,controls)?.kind != *expected { return Err(format!("type incompatible pour {name}")); }
             }
-            Action::Popup(title,msg) => { let allowed = inputs.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(title,&allowed)?; interpolation(msg,&allowed)?; },
-            Action::SetText(name,msg) => { if !text_targets.contains(name) { return Err(format!("contrôle texte inconnu ou incompatible : {name}")); } let allowed = inputs.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(msg,&allowed)?; },
-            Action::Move(name,_,_) | Action::Resize(name,_,_) | Action::Visible(name,_) | Action::Enabled(name,_) => if !ui_names.contains(name) { return Err(format!("contrôle inconnu : {name}")); },
+            Action::Popup(title,msg) => { let allowed = ui_names.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(title,&allowed)?; interpolation(msg,&allowed)?; },
+            Action::SetText(name,msg) => { if !text_targets.contains(name) { return Err(format!("contrôle texte inconnu ou incompatible : {name}")); } let allowed = ui_names.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(msg,&allowed)?; },
+            Action::Focus(name) | Action::Move(name,_,_) | Action::Resize(name,_,_) | Action::Visible(name,_) | Action::Enabled(name,_) => if !ui_names.contains(name) { return Err(format!("contrôle inconnu : {name}")); },
             Action::Clear(name) => if !inputs.contains(name) { return Err(format!("champ inconnu : {name}")); },
             Action::Close => if in_close { return Err("close ne peut pas être utilisé dans on close".into()); },
             Action::AddTask(input,dropdown,list) => { if !inputs.contains(input) || !dropdowns.contains(dropdown) || !lists.contains(list) { return Err("add : contrôle inconnu ou de type incorrect".into()); } },
@@ -485,70 +507,88 @@ fn wide(s: &str) -> String {
     let values = s.encode_utf16().map(|u| u.to_string()).collect::<Vec<_>>().join(",");
     if values.is_empty() { "0".into() } else { format!("{values},0") }
 }
-fn emit_assignment(c: &mut String, name: &str, words: &[String], variables: &HashMap<String, Type>) -> Result<(), String> {
-    let expr = expressions::parse(words, variables)?;
+fn emit_assignment(c: &mut String, name: &str, words: &[String], variables: &HashMap<String, Type>, controls: &HashMap<String,ControlType>) -> Result<(), String> {
+    let expr = expressions::parse_controls(words, variables, controls)?;
     if expr.kind == Type::Texte {
         c.push_str(&format!("{{ char tmp[4096]; snprintf(tmp, sizeof(tmp), \"%s\", {}); memcpy(var_{name}, tmp, strlen(tmp) + 1); }}\n", expr.c));
     } else { c.push_str(&format!("var_{name} = {};\n",expr.c)); }
     Ok(())
 }
-fn interpolation_append(c: &mut String, target: &str, source: &str, inputs: &HashSet<String>, variables: &HashMap<String,Type>) -> Result<(),String> {
-    let allowed = inputs.iter().cloned().chain(variables.keys().cloned()).collect();
+fn interpolation_append(c: &mut String, target: &str, source: &str, ui: &HashMap<String,InterpControl>, variables: &HashMap<String,Type>) -> Result<(),String> {
+    let allowed = ui.keys().cloned().chain(variables.keys().cloned()).collect();
     for (field, part) in interpolation(source,&allowed)? {
         if field {
             match variables.get(&part) {
                 Some(Type::Nombre) => c.push_str(&format!("snprintf(value, sizeof(value), \"%.15g\", var_{part});\n")),
                 Some(Type::Booleen) => c.push_str(&format!("snprintf(value, sizeof(value), \"%s\", var_{part} ? \"true\" : \"false\");\n")),
                 Some(Type::Texte) => c.push_str(&format!("snprintf(value, sizeof(value), \"%s\", var_{part});\n")),
-                None => c.push_str(&format!("GetWindowTextA(field_{part}, value, sizeof(value));\n")),
+                None => match ui.get(&part) {
+                    Some(InterpControl::Checkbox) => c.push_str(&format!("snprintf(value, sizeof(value), \"%s\", SendMessageA(field_{part}, BM_GETCHECK, 0, 0) == BST_CHECKED ? \"true\" : \"false\");\n")),
+                    Some(InterpControl::Dropdown) => c.push_str(&format!("vex_combo_text(field_{part}, value, sizeof(value));\n")),
+                    Some(InterpControl::List) => c.push_str(&format!("vex_selected_text(field_{part}, value, sizeof(value));\n")),
+                    Some(InterpControl::Status) => c.push_str("GetWindowTextA(status_window, value, sizeof(value));\n"),
+                    Some(InterpControl::Text) => c.push_str(&format!("GetWindowTextA(field_{part}, value, sizeof(value));\n")),
+                    None => return Err(format!("contrôle inconnu : {part}")),
+                },
             }
             c.push_str(&format!("strncat({target}, value, sizeof({target}) - strlen({target}) - 1);\n"));
         } else { c.push_str(&format!("strncat({target}, {}, sizeof({target}) - strlen({target}) - 1);\n",cstr(&part))); }
     }
     Ok(())
 }
-fn emit_actions(c: &mut String, list: &[Action], inputs: &HashSet<String>, variables: &HashMap<String,Type>) -> Result<(), String> {
+fn emit_actions(c: &mut String, list: &[Action], inputs: &HashSet<String>, variables: &HashMap<String,Type>, controls: &HashMap<String,ControlType>, ui: &HashMap<String,InterpControl>) -> Result<(), String> {
     for action in list { match action {
         Action::EditFile(save,name,path) => c.push_str(&format!("vex_edit_file(field_{name}, {}, {});\n",path.as_ref().map(|s| cstr(s)).unwrap_or_else(|| "NULL".into()),if *save {1} else {0})),
-        Action::WriteFile(append,path,content) => c.push_str(&format!("vex_write_file({}, {}, {});\n",cstr(path),expressions::parse(content,variables)?.c,if *append {1} else {0})),
+        Action::WriteFile(append,path,content) => c.push_str(&format!("vex_write_file({}, {}, {});\n",cstr(path),expressions::parse_controls(content,variables,controls)?.c,if *append {1} else {0})),
         Action::If(branches,otherwise) => {
             for (index,(condition,body)) in branches.iter().enumerate() {
-                let expr = expressions::parse(condition,variables)?;
+                let expr = expressions::parse_controls(condition,variables,controls)?;
                 c.push_str(&format!("{} ({}) {{\n",if index == 0 {"if"} else {"else if"},expr.c));
-                emit_actions(c,body,inputs,variables)?;
+                emit_actions(c,body,inputs,variables,controls,ui)?;
                 c.push_str("}\n");
             }
-            if !otherwise.is_empty() { c.push_str("else {\n"); emit_actions(c,otherwise,inputs,variables)?; c.push_str("}\n"); }
+            if !otherwise.is_empty() { c.push_str("else {\n"); emit_actions(c,otherwise,inputs,variables,controls,ui)?; c.push_str("}\n"); }
         }
         Action::While(condition,body) => {
-            c.push_str(&format!("while ({}) {{\n",expressions::parse(condition,variables)?.c));
-            emit_actions(c,body,inputs,variables)?;
+            c.push_str(&format!("while ({}) {{\n",expressions::parse_controls(condition,variables,controls)?.c));
+            emit_actions(c,body,inputs,variables,controls,ui)?;
             c.push_str("}\n");
         }
         Action::Repeat(count,body) => {
-            c.push_str(&format!("{{ double vex_count = {}; int vex_i; if (vex_count > 2147483647.0) vex_count = 2147483647.0; for (vex_i = 0; (double)vex_i + 1.0 <= vex_count; ++vex_i) {{\n",expressions::parse(count,variables)?.c));
-            emit_actions(c,body,inputs,variables)?;
+            c.push_str(&format!("{{ double vex_count = {}; int vex_i; if (vex_count > 2147483647.0) vex_count = 2147483647.0; for (vex_i = 0; (double)vex_i + 1.0 <= vex_count; ++vex_i) {{\n",expressions::parse_controls(count,variables,controls)?.c));
+            emit_actions(c,body,inputs,variables,controls,ui)?;
             c.push_str("} }\n");
         }
-        Action::Assign(name,words) => emit_assignment(c,name,words,variables)?,
+        Action::Assign(name,words) => emit_assignment(c,name,words,variables,controls)?,
         Action::Beep(freq,duration) => {
-            let freq=expressions::parse(freq,variables)?.c; let duration=expressions::parse(duration,variables)?.c;
+            let freq=expressions::parse_controls(freq,variables,controls)?.c; let duration=expressions::parse_controls(duration,variables,controls)?.c;
             c.push_str(&format!("{{ double f = {freq}, d = {duration}; if (f >= 37 && f <= 32767 && d > 0 && d <= 60000) Beep((DWORD)f, (DWORD)d); }}\n"));
         }
         Action::Popup(title,msg) => {
             c.push_str("{ char title[4096] = {0}, message[4096] = {0}, value[2048];\n");
             for (target, source) in [("title", title),("message",msg)] {
-                interpolation_append(c,target,source,inputs,variables)?;
+                interpolation_append(c,target,source,ui,variables)?;
             }
             c.push_str("MessageBoxA(main_window, message, title, MB_OK); }\n");
         }
         Action::Clear(name) => c.push_str(&format!("SetWindowTextA(field_{name}, \"\");\n")),
         Action::SetText(name,msg) => {
             c.push_str("{ char text[4096] = {0}, value[2048];\n");
-            interpolation_append(c,"text",msg,inputs,variables)?;
+            interpolation_append(c,"text",msg,ui,variables)?;
             let target=if name == "status" { "status_window".to_string() } else { format!("field_{name}") };
             c.push_str(&format!("SetWindowTextA({target}, text); InvalidateRect({target}, NULL, TRUE); }}\n"));
         }
+        Action::SetItem(name,index,text) => {
+            c.push_str("{ char text[4096] = {0}, value[2048];\n");
+            interpolation_append(c,"text",text,ui,variables)?;
+            c.push_str(&format!("vex_set_item(field_{name}, {}, text); }}\n",expressions::parse_controls(index,variables,controls)?.c));
+        },
+        Action::SetChecked(name,index,checked) => c.push_str(&format!("vex_set_checked(field_{name}, {}, {});\n",expressions::parse_controls(index,variables,controls)?.c,expressions::parse_controls(checked,variables,controls)?.c)),
+        Action::InsertItem(name,index,text,_,checked) => {
+            c.push_str("{ char text[4096] = {0}, value[2048];\n");
+            interpolation_append(c,"text",text,ui,variables)?;
+            c.push_str(&format!("vex_insert_item(field_{name}, {}, text, {}); }}\n",expressions::parse_controls(index,variables,controls)?.c,if *checked {1}else{0}));
+        },
         Action::SaveChecklist(name,path,checkbox) => {
             if let Some(checkbox) = checkbox { c.push_str(&format!("if (SendMessageA(field_{checkbox}, BM_GETCHECK, 0, 0) == BST_CHECKED) ")); }
             c.push_str(&format!("vex_save_checklist(field_{name}, {});\n",cstr(path)));
@@ -556,14 +596,14 @@ fn emit_actions(c: &mut String, list: &[Action], inputs: &HashSet<String>, varia
         Action::LoadChecklist(name,path) => c.push_str(&format!("vex_load_checklist(field_{name}, {});\n",cstr(path))),
         Action::AddChecklist(name,text,checked) => {
             c.push_str("{ char text[4096] = {0}, value[2048]; LRESULT index;\n");
-            interpolation_append(c,"text",text,inputs,variables)?;
+            interpolation_append(c,"text",text,ui,variables)?;
             c.push_str(&format!("index = SendMessageA(field_{name}, LB_ADDSTRING, 0, (LPARAM)text); if (index != LB_ERR && index != LB_ERRSPACE) {{ SendMessageA(field_{name}, LB_SETITEMDATA, (WPARAM)index, {}); InvalidateRect(field_{name}, NULL, TRUE); }} else MessageBoxA(main_window, \"Ajout impossible.\", \"Vex\", MB_OK | MB_ICONERROR); }}\n",if *checked {1} else {0}));
         }
         Action::ClearChecklist(name) => c.push_str(&format!("SendMessageA(field_{name}, LB_RESETCONTENT, 0, 0);\n")),
         Action::RemoveChecklist(name) => c.push_str(&format!("{{ LRESULT selected = SendMessageA(field_{name}, LB_GETCURSEL, 0, 0); if (selected != LB_ERR) SendMessageA(field_{name}, LB_DELETESTRING, (WPARAM)selected, 0); }}\n")),
         Action::AddList(name,text) => {
             c.push_str("{ char text[4096] = {0}, value[2048];\n");
-            interpolation_append(c,"text",text,inputs,variables)?;
+            interpolation_append(c,"text",text,ui,variables)?;
             c.push_str(&format!("SendMessageA(field_{name}, LB_ADDSTRING, 0, (LPARAM)text); }}\n"));
         }
         Action::RemoveList(name) => c.push_str(&format!("{{ LRESULT selected = SendMessageA(field_{name}, LB_GETCURSEL, 0, 0); if (selected != LB_ERR) SendMessageA(field_{name}, LB_DELETESTRING, (WPARAM)selected, 0); }}\n")),
@@ -572,6 +612,10 @@ fn emit_actions(c: &mut String, list: &[Action], inputs: &HashSet<String>, varia
             else { c.push_str(&format!("{{ HBRUSH next = CreateSolidBrush({value}); if (next) {{ HBRUSH old = style_{name}.brush; style_{name}.brush = next; style_{name}.bg = {value}; if (old) DeleteObject(old); InvalidateRect(field_{name}, NULL, TRUE); }} }}\n")); }
         }
         Action::ClearList(name) => c.push_str(&format!("SendMessageA(field_{name}, LB_RESETCONTENT, 0, 0);\n")),
+        Action::Focus(name) => {
+            let target=if name == "status" { "status_window".to_string() } else { format!("field_{name}") };
+            c.push_str(&format!("SetFocus({target});\n"));
+        }
         Action::Move(name,x,y) => {
             let target=if name == "status" { "status_window".to_string() } else { format!("field_{name}") };
             c.push_str(&format!("SetWindowPos({target}, NULL, {x}, {y}, 0, 0, SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);\n"));
@@ -601,6 +645,14 @@ fn emit_actions(c: &mut String, list: &[Action], inputs: &HashSet<String>, varia
 }
 fn generate(p: &Program) -> Result<String, String> {
     let inputs: HashSet<String> = p.controls.iter().filter_map(|c| match c { Control::Input(n,_,_,_,_) | Control::Textarea(n,_,_,_,_) => Some(n.clone()), _ => None }).collect();
+    let controls: HashMap<String,ControlType> = p.controls.iter().filter_map(|c| match c { Control::List(n,..) => Some((n.clone(),ControlType::List)), Control::Checklist(n,..) => Some((n.clone(),ControlType::Checklist)), _=>None }).collect();
+    let ui: HashMap<String,InterpControl> = p.controls.iter().filter_map(|c| match c {
+        Control::Text(Some(n),..)|Control::Button(Some(n),..)|Control::Panel(n,..)|Control::Input(n,..)|Control::Textarea(n,..) => Some((n.clone(),InterpControl::Text)),
+        Control::Checkbox(n,..) => Some((n.clone(),InterpControl::Checkbox)),
+        Control::Dropdown(n,..) => Some((n.clone(),InterpControl::Dropdown)),
+        Control::List(n,..)|Control::Checklist(n,..) => Some((n.clone(),InterpControl::List)),
+        Control::Status(_) => Some(("status".to_owned(),InterpControl::Status)), _=>None,
+    }).collect();
     let has_status = p.controls.iter().any(|c| matches!(c, Control::Status(_)));
     let mut c = String::from("#include <windows.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\nstatic HWND main_window;\n");
     c.push_str("#include <commdlg.h>\nstatic int vex_file_exists(const char *path) { DWORD a = GetFileAttributesA(path); return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY); }\n");
@@ -660,6 +712,66 @@ static LRESULT CALLBACK vex_check_proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) 
     if (msg == WM_KEYDOWN && w == VK_SPACE) { vex_check_toggle(hwnd, SendMessageA(hwnd, LB_GETCURSEL, 0, 0)); return 0; }
     if (msg == WM_NCDESTROY) RemovePropA(hwnd, "VexChecklistProc");
     return CallWindowProcA(old, hwnd, msg, w, l);
+}
+"#); }
+    if !controls.is_empty() {
+        let mut names:Vec<_>=controls.keys().collect(); names.sort();
+        for name in names { c.push_str(&format!("static char selected_{name}[4096];\n")); }
+        c.push_str(r#"
+/* -1 signifie aucune sélection. Les indices sont entiers et commencent à zéro. */
+static int vex_index(double value, LRESULT count) {
+    if (!(value >= 0 && value < (double)count && value <= 2147483647.0)) return -1;
+    { int index=(int)value; return ((double)index == value) ? index : -1; }
+}
+static const char *vex_selected_text(HWND list, char *buffer, size_t size) {
+    LRESULT i=SendMessageA(list,LB_GETCURSEL,0,0), length; char *tmp;
+    if (!size) return buffer; buffer[0]=0; if (i==LB_ERR) return buffer;
+    length=SendMessageA(list,LB_GETTEXTLEN,(WPARAM)i,0);
+    if (length==LB_ERR || length<0 || length>1048576) return buffer;
+    tmp=(char*)malloc((size_t)length+1); if (!tmp) return buffer;
+    if (SendMessageA(list,LB_GETTEXT,(WPARAM)i,(LPARAM)tmp)!=LB_ERR) snprintf(buffer,size,"%s",tmp);
+    free(tmp); return buffer;
+}
+static int vex_is_checked(HWND list, double index) {
+    LRESULT count=SendMessageA(list,LB_GETCOUNT,0,0), state; int i=vex_index(index,count);
+    if (i<0) return 0; state=SendMessageA(list,LB_GETITEMDATA,(WPARAM)i,0); return state!=LB_ERR && state!=0;
+}
+static void vex_insert_item(HWND list, double value, const char *text, int checked) {
+    LRESULT count=SendMessageA(list,LB_GETCOUNT,0,0), result; int i;
+    if (count==LB_ERR || count>=2147483647) return;
+    i=vex_index(value,count+1); if (i<0) return;
+    result=SendMessageA(list,LB_INSERTSTRING,(WPARAM)i,(LPARAM)text);
+    if (result==LB_ERR || result==LB_ERRSPACE) { MessageBoxA(main_window,"Insertion impossible.","Vex",MB_OK|MB_ICONERROR); return; }
+    SendMessageA(list,LB_SETITEMDATA,(WPARAM)result,checked ? 1 : 0); InvalidateRect(list,NULL,TRUE);
+}
+static void vex_set_checked(HWND list, double value, int checked) {
+    LRESULT count=SendMessageA(list,LB_GETCOUNT,0,0); int i=vex_index(value,count);
+    if (i>=0) { SendMessageA(list,LB_SETITEMDATA,(WPARAM)i,checked ? 1 : 0); InvalidateRect(list,NULL,TRUE); }
+}
+static void vex_set_item(HWND list, double value, const char *text) {
+    LRESULT count=SendMessageA(list,LB_GETCOUNT,0,0), selected, state, inserted; int i=vex_index(value,count);
+    if (i<0) return;
+    selected=SendMessageA(list,LB_GETCURSEL,0,0); state=SendMessageA(list,LB_GETITEMDATA,(WPARAM)i,0);
+    if (state==LB_ERR) return;
+    inserted=SendMessageA(list,LB_INSERTSTRING,(WPARAM)i,(LPARAM)text);
+    if (inserted==LB_ERR || inserted==LB_ERRSPACE) { MessageBoxA(main_window,"Modification impossible.","Vex",MB_OK|MB_ICONERROR); return; }
+    SendMessageA(list,LB_SETITEMDATA,(WPARAM)inserted,state);
+    SendMessageA(list,LB_DELETESTRING,(WPARAM)(i+1),0);
+    if (selected!=LB_ERR) SendMessageA(list,LB_SETCURSEL,(WPARAM)selected,0);
+    InvalidateRect(list,NULL,TRUE);
+}
+
+"#);
+    }
+    if ui.values().any(|v|matches!(v,InterpControl::Dropdown)) { c.push_str(r#"
+static void vex_combo_text(HWND combo, char *buffer, size_t size) {
+    LRESULT i=SendMessageA(combo,CB_GETCURSEL,0,0), length; char *tmp;
+    if (!size) return; buffer[0]=0; if (i==CB_ERR) return;
+    length=SendMessageA(combo,CB_GETLBTEXTLEN,(WPARAM)i,0);
+    if (length==CB_ERR || length<0 || length>1048576) return;
+    tmp=(char*)malloc((size_t)length+1); if (!tmp) return;
+    if (SendMessageA(combo,CB_GETLBTEXT,(WPARAM)i,(LPARAM)tmp)!=CB_ERR) snprintf(buffer,size,"%s",tmp);
+    free(tmp);
 }
 "#); }
     let mut styles: Vec<_> = p.styles.iter().collect(); styles.sort_by_key(|(name,_)| *name);
@@ -925,7 +1037,7 @@ static void vex_load_list(HWND list, const char *path) {
     for (index, control) in p.controls.iter().enumerate() { if let Control::Button(_,_,_,_,list) = control {
         let id = 100 + index;
         c.push_str(&format!("case {id}: if (HIWORD(w) == BN_CLICKED) {{\n"));
-        emit_actions(&mut c,list,&inputs,&p.variables)?;
+        emit_actions(&mut c,list,&inputs,&p.variables,&controls,&ui)?;
         c.push_str("} return 0;\n");
     }}
     for (index, control) in p.controls.iter().enumerate() {
@@ -941,7 +1053,7 @@ static void vex_load_list(HWND list, const char *path) {
         for (kind,body) in events {
             let notification = match kind.as_str() { "change" => "EN_CHANGE", "select" if is_dropdown => "CBN_SELCHANGE", "select" => "LBN_SELCHANGE", _ => "LBN_DBLCLK" };
             c.push_str(&format!("if (HIWORD(w) == {notification}) {{\n"));
-            emit_actions(&mut c,body,&inputs,&p.variables)?;
+            emit_actions(&mut c,body,&inputs,&p.variables,&controls,&ui)?;
             c.push_str("}\n");
         }
         c.push_str("return 0;\n");
@@ -953,7 +1065,7 @@ static void vex_load_list(HWND list, const char *path) {
             c.push_str(&format!("case {}: ",index+100));
             for event in &p.controls { if let Control::Event(kind,target,body) = event { if target == name && (kind == "check" || kind == "uncheck") {
                 c.push_str(if kind == "check" { "if (l) {\n" } else { "if (!l) {\n" });
-                emit_actions(&mut c,body,&inputs,&p.variables)?; c.push_str("}\n");
+                emit_actions(&mut c,body,&inputs,&p.variables,&controls,&ui)?; c.push_str("}\n");
             } } }
             c.push_str("return 0;\n");
         } }
@@ -988,10 +1100,10 @@ static void vex_load_list(HWND list, const char *path) {
     c.push_str("case WM_TIMER: switch (w) {\n");
     let mut timer = 1u32;
     for control in &p.controls { if let Control::Timer(_,once,list) = control {
-        c.push_str(&format!("case {timer}:\n")); if *once { c.push_str(&format!("KillTimer(h, {timer});\n")); } emit_actions(&mut c,list,&inputs,&p.variables)?; c.push_str("return 0;\n"); timer += 1;
+        c.push_str(&format!("case {timer}:\n")); if *once { c.push_str(&format!("KillTimer(h, {timer});\n")); } emit_actions(&mut c,list,&inputs,&p.variables,&controls,&ui)?; c.push_str("return 0;\n"); timer += 1;
     }}
     c.push_str("} break;\ncase WM_CLOSE:\n");
-    for control in &p.controls { if let Control::Close(list) = control { emit_actions(&mut c,list,&inputs,&p.variables)?; } }
+    for control in &p.controls { if let Control::Close(list) = control { emit_actions(&mut c,list,&inputs,&p.variables,&controls,&ui)?; } }
     c.push_str("DestroyWindow(h); return 0;\n case WM_DESTROY: PostQuitMessage(0); return 0;\n } return DefWindowProcA(h,m,w,l); }\nint WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmd, int show) {\n WNDCLASSA wc = {0}; MSG msg; (void)prev; (void)cmd;\n wc.lpfnWndProc = proc; wc.hInstance = instance; wc.lpszClassName = \"VexWindow\"; wc.hCursor = LoadCursor(NULL, IDC_ARROW);\n");
     c.push_str(if p.dark { " dark_brush = CreateSolidBrush(RGB(40,40,40)); wc.hbrBackground = dark_brush;\n" } else { " wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);\n" });
     c.push_str(&format!(" if (!RegisterClassA(&wc)) return 1;\n main_window = CreateWindowExA(0, wc.lpszClassName, {}, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, {}, {}, NULL, NULL, instance, NULL);\n if (!main_window) return 1;\n",cstr(&p.title),p.width,p.height));
@@ -1000,7 +1112,7 @@ static void vex_load_list(HWND list, const char *path) {
     }
     timer = 1;
     for (index,control) in p.controls.iter().enumerate() { let id = 100 + index; match control {
-        Control::Variable(name, words) => emit_assignment(&mut c,name,words,&p.variables)?,
+        Control::Variable(name, words) => emit_assignment(&mut c,name,words,&p.variables,&HashMap::new())?,
         Control::Panel(name,x,y,width,height) => c.push_str(&format!(" field_{name} = CreateWindowExA(0, \"STATIC\", \"\", WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS|SS_OWNERDRAW, {x}, {y}, {width}, {height}, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n")),
         Control::Text(name,t,x,y) => {
             let assign=name.as_ref().map(|n|format!("field_{n} = ")).unwrap_or_default();
@@ -1038,13 +1150,13 @@ static void vex_load_list(HWND list, const char *path) {
         }
     }
     c.push_str(" vex_ready = 1; ShowWindow(main_window, show); UpdateWindow(main_window);\n");
-    for control in &p.controls { if let Control::Start(list) = control { emit_actions(&mut c,list,&inputs,&p.variables)?; } }
+    for control in &p.controls { if let Control::Start(list) = control { emit_actions(&mut c,list,&inputs,&p.variables,&controls,&ui)?; } }
     c.push_str(" while (GetMessageA(&msg, NULL, 0, 0) > 0) {\n");
     if p.controls.iter().any(|control| matches!(control, Control::Shortcut(..))) {
         c.push_str(" if ((msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) && (msg.hwnd == main_window || IsChild(main_window, msg.hwnd))) {\n int mods = ((GetKeyState(VK_CONTROL) & 0x8000) ? 1 : 0) | ((GetKeyState(VK_SHIFT) & 0x8000) ? 2 : 0) | ((GetKeyState(VK_MENU) & 0x8000) ? 4 : 0);\n");
         for control in &p.controls { if let Control::Shortcut(key,mods,body) = control {
             c.push_str(&format!(" if (msg.wParam == {key} && mods == {mods}) {{\n"));
-            emit_actions(&mut c,body,&inputs,&p.variables)?; c.push_str(" continue; }\n");
+            emit_actions(&mut c,body,&inputs,&p.variables,&controls,&ui)?; c.push_str(" continue; }\n");
         }}
         c.push_str(" }\n");
     }
@@ -1098,7 +1210,7 @@ fn compile(c: &str, output: &Path) -> Result<(),String> {
     let result = Command::new(&tool).args(&args).output();
     let _ = fs::remove_file(&tmp);
     let result = result.map_err(|e| format!("échec du lancement de {tool} : {e}"))?;
-    if !result.status.success() { return Err(format!("échec de {tool} :\n{}{}",String::from_utf8_lossy(&result.stdout),String::from_utf8_lossy(&result.stderr))); }
+    if !result.status.success() { return Err(format!("échec de {tool} pour {}. Si l'exécutable existe déjà, fermez-le et vérifiez les permissions du dossier.\n{}{}",output.display(),String::from_utf8_lossy(&result.stdout),String::from_utf8_lossy(&result.stderr))); }
     Ok(())
 }
 #[cfg(windows)]
@@ -1115,19 +1227,33 @@ fn sign_executable(path: &Path) -> Result<(),String> {
 }
 #[cfg(not(windows))]
 fn sign_executable(_path: &Path) -> Result<(),String> { Err("la signature Authenticode nécessite Windows".into()) }
+fn arguments_fichier(args: &[String]) -> Result<(&str,&Path,Option<&Path>),String> {
+    let usage="usage : vex <check|build|run> fichier.vx ; vex build fichier.vx --out dossier ; vex sign fichier.exe ; vex version";
+    if args.len()<3 || !["check","build","run"].contains(&args[1].as_str()) { return Err(usage.into()); }
+    let mode=args[1].as_str();
+    match args.len() {
+        3 if !args[2].starts_with("--") => Ok((mode,Path::new(&args[2]),None)),
+        5 if mode=="build" && args[2]=="--out" && !args[3].starts_with("--") && !args[4].starts_with("--") => Ok((mode,Path::new(&args[4]),Some(Path::new(&args[3])))),
+        5 if mode=="build" && args[3]=="--out" && !args[2].starts_with("--") && !args[4].starts_with("--") => Ok((mode,Path::new(&args[2]),Some(Path::new(&args[4])))),
+        _ => Err(usage.into()),
+    }
+}
 fn main_impl() -> Result<(),String> {
     let args: Vec<String> = env::args().collect();
     if args.len() == 2 && args[1] == "version" { println!("Vex 0.1.0 - prototype Win32"); return Ok(()); }
     if args.len() == 3 && args[1] == "sign" { return sign_executable(Path::new(&args[2])); }
-    if args.len() != 3 || !["check","build","run"].contains(&args[1].as_str()) { return Err("usage : vex <check|build|run> fichier.vx, vex sign fichier.exe, ou vex version".into()); }
-    let path = Path::new(&args[2]);
+    let (mode,path,out_dir) = arguments_fichier(&args)?;
+    if let Some(dir)=out_dir { if !dir.is_dir() { return Err(format!("dossier de sortie inexistant ou inaccessible : {}",dir.display())); } }
     let mut lines = Vec::new(); read_lines(path,&mut Vec::new(),&mut HashSet::new(),&mut lines)?;
     let p = parse(&lines)?; let c = generate(&p)?;
-    if args[1] == "check" { println!("Syntaxe valide."); return Ok(()); }
-    let output = if args[1] == "run" { let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos(); env::temp_dir().join(format!("vex-{}-{stamp}.exe",std::process::id())) } else { path.with_extension("exe") };
+    if mode == "check" { println!("Syntaxe valide."); return Ok(()); }
+    let output = if mode == "run" { let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos(); env::temp_dir().join(format!("vex-{}-{stamp}.exe",std::process::id())) } else if let Some(dir)=out_dir {
+        let name=path.file_stem().ok_or("nom de source invalide")?; dir.join(name).with_extension("exe")
+    } else { path.with_extension("exe") };
+    if let (Ok(source),Ok(destination))=(fs::canonicalize(path),fs::canonicalize(&output)) { if source==destination { return Err("la sortie ne peut pas écraser la source".into()); } }
     compile(&c,&output)?;
     println!("{} : {:.1} Ko",output.display(),fs::metadata(&output).map_err(|e|e.to_string())?.len() as f64 / 1024.0);
-    if args[1] == "run" { let status = Command::new(&output).status(); let _ = fs::remove_file(&output); let status = status.map_err(|e|e.to_string())?; if !status.success() { return Err(format!("application terminée avec {status}")); } }
+    if mode == "run" { let status = Command::new(&output).status(); let _ = fs::remove_file(&output); let status = status.map_err(|e|e.to_string())?; if !status.success() { return Err(format!("application terminée avec {status}")); } }
     Ok(())
 }
 fn main() -> ExitCode { match main_impl() { Ok(()) => ExitCode::SUCCESS, Err(e) => { eprintln!("Erreur : {e}"); ExitCode::FAILURE } } }
@@ -1136,6 +1262,14 @@ fn main() -> ExitCode { match main_impl() { Ok(()) => ExitCode::SUCCESS, Err(e) 
 mod tests {
     use super::*;
     fn line(indent:usize,s:&str)->Line { Line { file: "test.vx".into(), number: 1, indent, words: tokens(s).unwrap() } }
+    #[test] fn options_de_sortie() {
+        let args=|v:&[&str]|v.iter().map(|s|s.to_string()).collect::<Vec<_>>();
+        let a=args(&["vex","build","a.vx","--out","dossier"]); let (mode,path,out)=arguments_fichier(&a).unwrap();
+        assert_eq!(mode,"build"); assert_eq!(path,Path::new("a.vx")); assert_eq!(out,Some(Path::new("dossier")));
+        let a=args(&["vex","build","--out","dossier","a.vx"]); assert_eq!(arguments_fichier(&a).unwrap().1,Path::new("a.vx"));
+        assert!(arguments_fichier(&args(&["vex","check","a.vx","--out","dossier"])).is_err());
+        assert!(arguments_fichier(&args(&["vex","build","--out","a.vx"])).is_err());
+    }
     #[test] fn exemples_documentation_et_skills_valides() {
         let skill = include_str!("../.agents/skills/vex/SKILL.md");
         assert_eq!(skill, include_str!("../.claude/skills/vex/SKILL.md"));
@@ -1328,6 +1462,19 @@ mod tests {
                 parse(&lignes).unwrap();
             }
         } }
+    }
+    #[test] fn operations_avancees_listes() {
+        let mut lignes=Vec::new(); read_lines(Path::new("examples/listes_avancees.vx"),&mut Vec::new(),&mut HashSet::new(),&mut lignes).unwrap();
+        let code=generate(&parse(&lignes).unwrap()).unwrap();
+        for motif in ["vex_selected_text(field_taches", "vex_is_checked(field_taches", "vex_insert_item(field_taches", "vex_set_item(field_taches", "vex_set_checked(field_taches", "vex_combo_text(field_priorite", "BM_GETCHECK"] { assert!(code.contains(motif), "{motif}"); }
+        let root=line(0,"window \"X\" size 400x200 light");
+        let liste=line(4,"list elements at 1, 1 size 100x100");
+        assert!(parse(&[root.clone(),liste.clone(),line(4,"on start"),line(8,"if is_checked(elements, 0)"),line(12,"close")]).is_err());
+        assert!(parse(&[root.clone(),liste.clone(),line(4,"on start"),line(8,"set checked of item 0 of elements to true")]).is_err());
+        assert!(parse(&[root.clone(),liste.clone(),line(4,"on start"),line(8,"insert \"X\" at 0 into checklist elements")]).is_err());
+        assert!(parse(&[root.clone(),liste.clone(),line(4,"on start"),line(8,"set item true of elements to \"X\"")]).is_err());
+        assert!(parse(&[root.clone(),liste.clone(),line(4,"on start"),line(8,"set item 0 of absent to \"X\"")]).is_err());
+        assert!(parse(&[root,liste,line(4,"on start"),line(8,"if count of absent > 0"),line(12,"close")]).is_err());
     }
     #[test] fn checklist_persistance_syntaxe() {
         let mut lignes=Vec::new();
