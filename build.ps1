@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [string]$Fichier
+    [string]$Fichier,
+    [switch]$Sign
 )
 $ErrorActionPreference = 'Stop'
 if (-not $env:LOCALAPPDATA) { throw 'LOCALAPPDATA est indisponible : Windows est requis.' }
@@ -22,3 +23,9 @@ else {
 }
 & $vexPath build $Fichier
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+if ($Sign) {
+    $output = [IO.Path]::ChangeExtension($Fichier, '.exe')
+    & $vexPath sign $output
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}

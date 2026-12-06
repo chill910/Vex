@@ -1,9 +1,15 @@
 window "TaskFlow" size 720x480 light
+    set attempts = 0
     text "Gestionnaire de taches" at 20, 20
     input task_input "Nouvelle tache" at 20, 60 width 400
     button "Ajouter" at 440, 60
         add input task_input with dropdown priority_box to list task_list
         save list task_list to "taskflow.txt" if checked auto_save
+        set attempts = attempts + 1
+        if attempts == 1
+            set text of status to "Une tentative d ajout"
+        else
+            set text of status to "Tentatives d ajout : {attempts}"
     checkbox auto_save "Sauvegarde automatique" at 20, 105 checked
     dropdown priority_box ["Low", "Medium", "High"] at 240, 105 width 140
     list task_list at 20, 150 size 660x220
@@ -17,3 +23,8 @@ window "TaskFlow" size 720x480 light
     status "Pret" at bottom
     on start
         load list task_list from "taskflow.txt"
+    on select task_list
+        set text of status to "Tache selectionnee : double-cliquez pour supprimer"
+    on double_click task_list
+        remove selected from list task_list confirmed
+        save list task_list to "taskflow.txt" if checked auto_save

@@ -1,0 +1,10 @@
+window "Notes Vex" size 720x480 light
+    label "Editeur de notes" at 20, 15
+    textarea notes at 20, 50 size 660x300
+    button "Ouvrir" at 20, 370
+        load input notes from dialog
+    button "Enregistrer" at 150, 370
+        save input notes to dialog
+    status "Pret" at bottom
+    on change notes
+        set text of status to "Texte modifie ou charge"

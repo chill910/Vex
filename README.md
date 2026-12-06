@@ -6,7 +6,7 @@ Vex est un prototype de langage à indentation. Son compilateur Rust, sans dépe
 
 ## Prérequis et construction
 
-Sur Windows, installez Rust et un compilateur C Windows : TCC, Zig, GCC/MinGW ou MSVC. Pour MSVC, utilisez une console développeur. Depuis le dépôt :
+Pour contribuer et construire le compilateur depuis les sources, installez Rust. Un utilisateur disposant déjà de `vex.exe` n’a pas besoin de Rust : sous Windows, `vex build fichier.vx` recherche un compilateur C, puis, si nécessaire, tente automatiquement de télécharger et d’installer TCC. Cette installation nécessite PowerShell, un accès réseau et une archive disponible. Pour MSVC, utilisez une console développeur. Depuis le dépôt :
 
 ```powershell
 cargo test
@@ -18,7 +18,21 @@ cargo build --release
 
 `vex check fichier.vx` vérifie la syntaxe et les références aux contrôles, sans appeler de compilateur C. `vex build fichier.vx` produit un exécutable à côté de la source, supprime son fichier C temporaire et affiche sa taille. `vex run fichier.vx` construit un exécutable temporaire, attend sa fermeture puis le supprime. `vex version` indique la version du prototype.
 
-La compilation graphique utilise le sous-système Windows. GCC et Zig utilisent `-Os -s -Wl,--subsystem,windows`, MSVC ses options équivalentes, et TCC `-mwindows` : TCC ne prend pas en charge les mêmes options d'optimisation que GCC. Le compilateur cherche TCC dans `%LOCALAPPDATA%\Vex\tcc\tcc.exe`, puis les outils dans le PATH. Les erreurs des outils sont affichées.
+### Lancer un programme copié dans le dossier temporaire
+
+Dans PowerShell, utilisez l'opérateur d'appel `&` pour exécuter un chemin construit à partir de `$env:TEMP`. Par exemple :
+
+```powershell
+$testDir = Join-Path $env:TEMP 'vex_test'
+New-Item -ItemType Directory -Force -Path $testDir | Out-Null
+Copy-Item .\examples\task_manager.vx $testDir
+.\target\release\vex.exe build (Join-Path $testDir 'task_manager.vx')
+& (Join-Path $testDir 'task_manager.exe')
+```
+
+La forme `$env:TEMP\vex_test\task_manager.exe` seule est interprétée par PowerShell comme une expression incorrecte, pas comme une commande. Vous pouvez aussi lancer directement `vex run (Join-Path $testDir 'task_manager.vx')` si `vex` est dans le PATH. Les données `taskflow.txt` sont écrites dans le **répertoire courant de PowerShell**, pas nécessairement à côté de l'exécutable.
+
+La compilation graphique utilise le sous-système Windows. GCC et Zig utilisent `-Os -s -Wl,--subsystem,windows`, MSVC ses options équivalentes, et TCC `-mwindows` : TCC ne prend pas en charge les mêmes options d'optimisation que GCC. Le compilateur cherche TCC dans `%LOCALAPPDATA%\Vex\tcc\tcc.exe`, puis les outils dans le PATH. Si aucun n’est trouvé, il extrait son script d’installation intégré dans un fichier temporaire, appelle PowerShell et le supprime ensuite. Les erreurs des outils et de l’installation sont affichées.
 
 ## Scripts PowerShell
 
@@ -30,13 +44,47 @@ Avec `vex.exe` déjà compilé ou présent dans le PATH, et `build.ps1` et `inst
 
 En l'absence d'outil C, ce script utilise `install.ps1 -CompilerOnly` pour installer TCC dans `%LOCALAPPDATA%\Vex\tcc`. Le script d'installation télécharge une **distribution tierce** de TinyCC-builder, épinglée au 4 décembre 2026 et vérifiée par SHA-256 ; si cette archive n'est plus disponible, l'installation échoue. Il n'exécute pas les scripts supplémentaires contenus dans l'archive.
 
-Pour installer également le binaire depuis la dernière release GitHub :
+### Installer Vex Studio depuis un clone
+
+Sur Windows, installez d'abord Git et Rust (avec Cargo), puis ouvrez PowerShell dans le dossier où vous souhaitez placer Vex. Le dépôt étant privé, votre accès GitHub doit être autorisé dans votre environnement Git.
+
+Pour cloner la branche qui contient Vex Studio et l'installer :
+
+```powershell
+git clone --branch arena/9d14dd28-vex https://github.com/chill910/Vex.git
+Set-Location Vex
+.\install.ps1 -Local
+```
+
+La branche `arena/9d14dd28-vex` contient les changements de Vex Studio tant qu'ils ne sont pas fusionnés dans `main`. La commande d'installation compile `vex.exe` et `vex_studio.exe`, les copie dans `%LOCALAPPDATA%\Vex\bin` et crée des raccourcis sur le Bureau et dans le menu Démarrer. Si aucun compilateur C n'est trouvé, elle tente d'installer TCC. Le lancement direct après compilation est aussi possible : `.\target\release\vex_studio.exe`.
+
+### Installer depuis une release accessible
+
+Une fois le script et les deux exécutables publiés dans une release accessible au public, la commande suivante installe les deux programmes sans Rust :
+
+```powershell
+irm https://raw.githubusercontent.com/chill910/Vex/main/install.ps1 | iex
+```
+
+Cette commande suppose que la version à jour du script est déjà fusionnée dans `main` et que le dépôt et sa release sont accessibles anonymement. Avec un dépôt privé, utilisez un clone et `-Local`. Depuis un script local téléchargé, la commande équivalente est :
 
 ```powershell
 .\install.ps1
 ```
 
-L'installation de `vex.exe` exige une release contenant un asset `vex.exe` dont GitHub fournit l'empreinte SHA-256. Elle ajoute `%LOCALAPPDATA%\Vex\bin` au PATH utilisateur sans droits administrateur. **Le dépôt est actuellement privé et ne possède pas de release** : le téléchargement anonyme ne peut donc pas fonctionner en l'état. Il faut publier une release accessible avant d'utiliser ce mode ; à défaut, compiler avec Cargo comme indiqué ci-dessus. Le script ne demande pas de jeton ni ne gère l'authentification aux dépôts privés.
+L'installation distante exige une release contenant `vex.exe` et `vex_studio.exe`, chacun avec une empreinte SHA-256 fournie par GitHub. Elle ajoute `%LOCALAPPDATA%\Vex\bin` au PATH utilisateur sans droits administrateur. **Le dépôt est actuellement privé et ne possède pas de release** : le téléchargement anonyme ne peut donc pas fonctionner en l'état. Il faut publier une release accessible avant d'utiliser ce mode ; à défaut, compiler avec Cargo comme indiqué ci-dessus. Le script ne demande pas de jeton ni ne gère l'authentification aux dépôts privés.
+
+## Vex Studio
+
+L'éditeur Windows natif propose Nouveau, Ouvrir, Sauvegarder, Vérifier, Compiler, Lancer, Dossier, Environnement et Installer TCC. Le panneau latéral insère des modèles par double-clic ; le guide rappelle les coordonnées `at X, Y` et les tailles. Tab insère quatre espaces. La barre inférieure indique ligne/colonne et présence des outils. Le journal affiche la sortie après la fin de l'opération. Les commandes vérifient ou sauvegardent le fichier avant de lancer Vex ; le processus s'exécute en arrière-plan, sans bloquer l'interface.
+
+L'environnement est contrôlé au démarrage et avec le bouton Environnement. Installer TCC demande confirmation et utilise le même script intégré que Vex. Si `vex.exe` manque, il faut lancer l'installateur : le bouton ne l'installe pas. La détection vérifie la présence des fichiers, pas leur bon fonctionnement. Une source est ouverte en UTF-8 ; l'enregistrement écrase directement le fichier choisi : conservez des copies de sauvegarde. L'éditeur ne fournit pas encore d'aperçu graphique, de numéros de lignes dans la marge, de liens cliquables dans les erreurs ni de pastilles colorées. Les fonctions `task` ne sont pas encore prises en charge par le langage et aucun modèle trompeur n'est proposé.
+
+## Signature numérique
+
+La signature **ne garantit pas** l'absence d'avertissement SmartScreen ou de détection antivirus ; elle ne prouve pas à elle seule que le code est sûr. Pour éviter de modifier silencieusement les autorités de confiance, le projet ne crée pas de certificat racine et ne l'ajoute pas à `Root` ou `TrustedPublisher`. `vex sign mon_app.exe` et `.\build.ps1 fichier.vx -Sign` utilisent explicitement un certificat de signature déjà présent avec sa clé privée dans `Cert:\CurrentUser\My` : exactement un certificat valide doit être disponible. Un service d'horodatage externe est contacté. Si la signature ne peut pas être vérifiée, la commande échoue.
+
+Pour signer les releases, un administrateur peut configurer les secrets GitHub Actions **VEX_PFX_BASE64** (contenu du PFX encodé en Base64) et **VEX_PFX_PASSWORD** dans les paramètres du dépôt. Ne partagez jamais ces valeurs dans une conversation. Lorsque les deux secrets existent, le workflow signe et vérifie les deux exécutables avec `signtool` ; si aucun n'est configuré, il publie sans signature et émet un avertissement. Un certificat reconnu par Windows est nécessaire pour une chaîne de confiance valide. L'usage d'un PFX exportable dans GitHub Actions expose une clé sensible au runner : utilisez une clé dédiée, protégez les secrets et envisagez un service de signature matériel ou cloud.
 
 ## Syntaxe disponible
 
@@ -48,7 +96,49 @@ window "My App" size 400x200 light
         popup "Greeting" "Hello, {username}!"
 ```
 
-Une fenêtre unique est acceptée ; les contrôles partagent la même indentation en espaces. `text`, `input`, `button`, `checkbox`, `dropdown`, `list` et `status` créent des contrôles. Les actions d'un bouton, de `on start`, de `on close` et de `every N seconds` sont indentées sous leur déclaration. Les actions disponibles sont `popup`, `clear input nom`, `set text of status to "message"` et `close` (interdit dans `on close`). Les chaînes de popup et de statut peuvent interpoler des champs `input` avec `{nom}`. Les échappements sont `\n`, `\t`, `\"` et `\\` ; `#` introduit un commentaire.
+Une fenêtre unique est acceptée ; les contrôles partagent la même indentation en espaces. `text` (ou `label`), `input`, `textarea`, `button`, `checkbox`, `dropdown`, `list` et `status` créent des contrôles. Les actions d'un bouton, de `on start`, de `on close` et de `every N seconds` sont indentées sous leur déclaration. Les actions disponibles sont `popup`, `clear input nom`, `set text of status to "message"` et `close` (interdit dans `on close`). Les chaînes de popup et de statut peuvent interpoler des champs `input` avec `{nom}`. Les échappements sont `\n`, `\t`, `\"` et `\\` ; `#` introduit un commentaire.
+
+## Variables et expressions
+
+Une déclaration `set` au niveau de la fenêtre crée une variable globale à l'application ; elle est initialisée dans l'ordre des déclarations, avant le démarrage. Une affectation `set` dans un bouton ou un événement modifie cette variable. Le type est fixé par son expression initiale : nombre à virgule flottante, texte ou booléen (`true`/`false`). Un nom ne peut pas être partagé avec un contrôle. L'analyse vérifie les types et rejette les références inconnues.
+
+```vex
+window "Compteur" size 400x200 light
+    set count = 0
+    set enabled = true
+    button "Incrementer" at 20, 20
+        set count = count + 1
+        set enabled = count < 10 and true
+        popup "Compteur" "Valeur : {count}"
+```
+
+Les expressions numériques acceptent `+`, `-`, `*`, `/`, les parenthèses et les comparaisons `<`, `<=`, `>`, `>=`, `==`, `!=`. Les booléens acceptent `and`, `or`, `not`, `==`, `!=`. Les textes acceptent `==` et `!=`, mais pas la concaténation. La division utilise le comportement de l'arithmétique flottante C ; aucune exception Vex n'est prévue. Une variable texte est limitée à 4095 octets et les champs interpolés sont limités à 2047 octets. Les chaînes d'initialisation ne sont pas interpolées ; l'interpolation est disponible dans les actions `popup` et `set text of status`. Consultez `examples/compteur.vx`.
+
+## Conditions, boucles et écriture
+
+Dans un bouton ou un événement, `if`, `else if`, `else`, `while` et `repeat` acceptent des actions indentées, y compris d'autres blocs. Les conditions doivent être booléennes. `repeat` évalue son expression numérique une fois, ignore sa partie fractionnaire, exécute zéro fois pour une valeur négative ou non numérique, et limite le nombre d'itérations à 2 147 483 647. Comme les actions s'exécutent sur le thread de l'interface, une boucle longue ou infinie bloque la fenêtre.
+
+```vex
+window "Exemple" size 400x200 light
+    set count = 0
+    button "Calculer" at 20, 20
+        repeat 3 times
+            set count = count + 1
+        if count >= 3
+            popup "Resultat" "Compteur : {count}"
+        else
+            popup "Resultat" "Pas encore"
+```
+
+Les actions `save "fichier.txt" with texte` et `append "fichier.txt" with texte` écrivent une expression de type texte, respectivement en écrasant le fichier ou en ajoutant à la fin. Aucun saut de ligne n'est ajouté automatiquement ; les chemins relatifs sont résolus depuis le répertoire courant. Les erreurs d'ouverture ou d'écriture sont signalées par une boîte de dialogue. L'écriture directe n'est pas atomique et peut tronquer un fichier en cas d'erreur. La lecture générale reste indisponible.
+
+## Éditeur de notes et événements de contrôle
+
+`examples/notes.vx` montre `textarea notes at 20, 50 size 660x300`, puis les actions `load input notes from dialog` et `save input notes to dialog`. Les dialogues sont natifs et leur annulation ne modifie rien. On peut aussi utiliser un chemin littéral à la place de `dialog`. La lecture refuse les fichiers binaires contenant un octet nul et ceux dépassant 1 Mio ; la sauvegarde utilise un fichier temporaire dans le même dossier, puis le remplace. Les textes utilisent l'encodage ANSI de Windows, pas UTF-8 de manière garantie. L'éditeur ne prévient pas des modifications non enregistrées avant ouverture ou fermeture.
+
+Les blocs `on change nom`, `on select nom` et `on double_click nom` acceptent les mêmes actions que les boutons. `on change` fonctionne sur `input` et `textarea`, `on select` sur `list` et `dropdown`, et `on double_click` sur `list`. Le chargement ou l'effacement d'un champ peut aussi déclencher `on change`. Les événements s'exécutent sur le thread de l'interface ; un seul bloc par événement et contrôle est autorisé.
+
+## Gestionnaire de tâches simplifié
 
 L'exemple `examples/task_manager.vx` utilise également ces actions spécialisées :
 
@@ -68,4 +158,4 @@ La barre d'état suit la largeur de la fenêtre. `dark` colore son fond et les l
 
 ## Limites importantes
 
-Les enregistrements, listes de données générales, variables, fonctions, conditions générales, boucles, événements de sélection et de double-clic, opérations de fichiers générales, JSON, processus et boîtes de dialogue de fichiers ne sont **pas implémentés**. Les actions de liste ci-dessus sont spécialisées et ne remplacent pas ces fonctionnalités. Les instructions inconnues sont rejetées. Le gestionnaire de tâches est une démonstration limitée, et non l'application complète initialement demandée. Ce prototype n'est pas une version 1.0 prête pour la production.
+Les enregistrements, listes de données générales, fonctions, boucle `for`, contrôles de tableau et de menu, opérations de fichiers générales, JSON, processus et boîtes de dialogue de fichiers ne sont **pas implémentés**. Les actions de liste ci-dessus sont spécialisées et ne remplacent pas ces fonctionnalités. Les instructions inconnues sont rejetées. Le gestionnaire de tâches est une démonstration limitée, et non l'application complète initialement demandée. Ce prototype n'est pas une version 1.0 prête pour la production.
