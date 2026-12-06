@@ -1,0 +1,37 @@
+window "TaskFlow" size 720x480 light
+    set attempts = 0
+    text "Gestionnaire de taches" at 20, 20
+    input task_input "Nouvelle tache" at 20, 60 width 400
+    input champ_prio "Priorite (Low / Medium / High)" at 240, 105 width 250
+    checkbox auto_save "Sauvegarde automatique" at 20, 105 checked
+    button "Ajouter" at 440, 60
+        add "{champ_prio} - {task_input}" to checklist task_list
+        set text of task_input to ""
+        save checklist task_list to "taskflow.txt" if checked auto_save
+        set attempts = attempts + 1
+        if attempts == 1
+            set text of status to "Une tentative d ajout"
+        else
+            set text of status to "Tentatives d ajout : {attempts}"
+    checklist task_list at 20, 150 size 660x220
+    button "Supprimer" at 20, 380
+        remove selected from checklist task_list
+        save checklist task_list to "taskflow.txt" if checked auto_save
+    button "Sauvegarder" at 150, 380
+        save checklist task_list to "taskflow.txt"
+    button "Recharger" at 280, 380
+        load checklist task_list from "taskflow.txt"
+    status "Pret" at bottom
+    on start
+        load checklist task_list from "taskflow.txt"
+    on check task_list
+        set text of status to "Tache terminee"
+        save checklist task_list to "taskflow.txt" if checked auto_save
+    on uncheck task_list
+        set text of status to "Tache remise a faire"
+        save checklist task_list to "taskflow.txt" if checked auto_save
+    on select task_list
+        set text of status to "Tache selectionnee : double-cliquez pour supprimer"
+    on double_click task_list
+        remove selected from checklist task_list
+        save checklist task_list to "taskflow.txt" if checked auto_save

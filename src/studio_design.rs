@@ -8,6 +8,8 @@ pub struct Element {
     pub y: u32,
     pub width: u32,
     pub height: u32,
+    pub color: Option<u32>,
+    pub background: Option<u32>,
     x_range: (usize, usize),
     y_range: (usize, usize),
     label_range: Option<(usize, usize)>,
@@ -21,7 +23,7 @@ impl Element {
 }
 
 #[derive(Debug)]
-pub struct Layout { pub width: u32, pub height: u32, pub elements: Vec<Element>, pub indent: usize }
+pub struct Layout { pub width: u32, pub height: u32, pub dark: bool, pub elements: Vec<Element>, pub indent: usize }
 
 // Les plages sont des offsets UTF-8 dans la source originale et ne touchent jamais aux blocs d'actions.
 fn tokens(line: &str, offset: usize) -> Vec<(String, usize, usize)> {
@@ -61,6 +63,16 @@ fn decoder_chaine(token: &str) -> String {
     out
 }
 
+fn couleur(s: &str) -> Option<u32> {
+    let hex=match s.to_ascii_lowercase().as_str() {
+        "red"=>0xff0000, "green"=>0x008000, "blue"=>0x0000ff, "white"=>0xffffff, "black"=>0,
+        "gold"=>0xffd700, "gray" | "grey"=>0x808080,
+        _ if s.starts_with('#') && s.len()==7 => u32::from_str_radix(&s[1..],16).ok()?,
+        _ => return None,
+    };
+    Some(((hex & 0xff)<<16) | (hex & 0xff00) | ((hex>>16)&0xff))
+}
+
 fn dim(s: &str) -> Option<(u32,u32)> {
     let (w,h) = s.split_once('x')?; let (w,h) = (w.parse::<u32>().ok()?, h.parse::<u32>().ok()?);
     if w == 0 || h == 0 || w > 32767 || h > 32767 { None } else { Some((w,h)) }
@@ -79,7 +91,7 @@ pub fn lire(source: &str) -> Result<Layout, String> {
         if spaces == 0 {
             if layout.is_some() || words.len() != 5 || words[0].0 != "window" || words[2].0 != "size" || !["light", "dark"].contains(&words[4].0.as_str()) || !words[1].0.starts_with('"') || !words[1].0.ends_with('"') { return Err("Une seule fenêtre Vex complète est requise.".into()); }
             let (width,height) = dim(&words[3].0).ok_or("Taille de fenêtre invalide.")?;
-            layout = Some(Layout { width, height, elements: Vec::new(), indent: 4 }); continue;
+            layout = Some(Layout { width, height, dark: words[4].0 == "dark", elements: Vec::new(), indent: 4 }); continue;
         }
         let Some(model) = layout.as_mut() else { return Err("Commencez par une déclaration window.".into()); };
         let base = *indent.get_or_insert(spaces); model.indent = base;
@@ -112,7 +124,11 @@ pub fn lire(source: &str) -> Result<Layout, String> {
             let end=words.last().map(|w|w.2).unwrap_or(words[last_required].2);
             Some((words[last_required].2,end))
         } else { None };
-        model.elements.push(Element { kind: kind.into(), label, x, y, width, height, x_range:(words[at+1].1,words[at+1].2), y_range:(words[at+3].1,words[at+3].2), label_range, size_range, style_range });
+        let mut color=None; let mut background=None;
+        for pair in words.iter().skip(last_required+1).collect::<Vec<_>>().windows(2) {
+            match pair[0].0.as_str() { "color" => color=couleur(&pair[1].0), "bg" | "background" => background=couleur(&pair[1].0), _=>() }
+        }
+        model.elements.push(Element { kind: kind.into(), label, x, y, width, height, color, background, x_range:(words[at+1].1,words[at+1].2), y_range:(words[at+3].1,words[at+3].2), label_range, size_range, style_range });
     }
     layout.ok_or_else(||"Créez ou ouvrez d'abord une fenêtre Vex.".into())
 }
@@ -153,17 +169,21 @@ pub fn modifier(source: &str, index: usize, label: Option<&str>, taille: Option<
 }
 
 fn style_suffix(kind: &str, style: usize) -> Result<String,String> {
-    let colors = ["", "color white bg #256A8B", "color white bg #202A40", "color black bg #F0F4F8", "color black bg #E5BD58", "color black bg #8ED9B6", "color white bg #67408D"];
+    let colors = ["", "color white bg #256A8B", "color white bg #202A40", "color black bg #F0F4F8", "color black bg #E5BD58", "color black bg #8ED9B6", "color white bg #67408D", "color white bg #9A3045", "color black bg #F2A65A", "color white bg #354DA1", "color white bg #215540", "color black bg #FFFFFF", "color white bg #14251A"];
+
     let mut suffix=colors.get(style).ok_or("Style inconnu.")?.to_string();
-    if style != 0 && ["text","label","button"].contains(&kind) { suffix.push_str(" padding 3 font \"Segoe UI\" size 16 bold"); }
+    if style != 0 && style != 12 && ["text","label","button"].contains(&kind) { suffix.push_str(" padding 3 font \"Segoe UI\" size 16 bold"); }
+    if style == 11 && ["text","label","button","panel"].contains(&kind) { suffix.push_str(" border #43566C border_width 2"); }
+    if style == 12 && ["text","label","button","input","textarea","list"].contains(&kind) { suffix.push_str(" font \"Consolas\""); }
     Ok(suffix)
 }
 
 pub const TYPES: &[&str] = &["Texte", "Bouton", "Champ", "Zone multiligne", "Case à cocher", "Liste déroulante", "Liste", "Checklist", "Panneau"];
-pub const STYLES: &[&str] = &["Standard", "Océan", "Nuit", "Clair", "Or", "Menthe", "Violet"];
+pub const STYLES: &[&str] = &["Standard", "Océan", "Nuit", "Clair", "Or", "Menthe", "Violet", "Framboise", "Ambre", "Indigo", "Forêt", "Bordure", "Terminal"];
 
 pub fn ajouter(source: &str, kind: usize, style: usize, x: u32, y: u32) -> Result<String,String> {
     if x > 32767 || y > 32767 { return Err("Coordonnées hors limites.".into()); }
+    if source.trim().is_empty() { return ajouter("window \"Mon application\" size 720x480 light\r\n",kind,style,x,y); }
     let layout = lire(source)?;
     if kind >= TYPES.len() || style >= STYLES.len() { return Err("Outil inconnu.".into()); }
     let mut n = 1;

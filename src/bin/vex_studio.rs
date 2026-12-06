@@ -473,7 +473,7 @@ mod windows {
             SetTextColor(dc,rgb(30,40,50)); SetBkMode(dc,1); DrawTextW(dc,msg.as_ptr(),-1,&mut r,0x10); return;
         };
         let (scale,ox,oy)=geometry(item.hwnd,&layout);
-        let paper=CreateSolidBrush(rgb(255,255,255)); let old=SelectObject(dc,paper);
+        let paper=CreateSolidBrush(if layout.dark { rgb(40,40,40) } else { rgb(255,255,255) }); let old=SelectObject(dc,paper);
         RoundRect(dc,ox,oy,ox+(layout.width as f64*scale) as i32,oy+(layout.height as f64*scale) as i32,2,2);
         SelectObject(dc,old); DeleteObject(paper);
         let selected=state(|s|s.design.selected).flatten();
@@ -482,13 +482,13 @@ mod windows {
         for (index,e) in ordered {
             let x=ox+(e.x as f64*scale) as i32; let y=oy+(e.y as f64*scale) as i32;
             let width=(e.width as f64*scale).max(2.0) as i32; let height=(e.height as f64*scale).max(2.0) as i32;
-            let fill=if e.kind == "panel" {rgb(220,230,240)} else if e.kind == "button" {rgb(187,219,229)} else {rgb(247,249,251)};
+            let fill=e.background.unwrap_or_else(|| if e.kind == "panel" {rgb(220,230,240)} else if e.kind == "button" {rgb(225,230,235)} else if layout.dark && (e.kind == "text" || e.kind == "label") {rgb(40,40,40)} else {rgb(247,249,251)});
             let brush=CreateSolidBrush(fill); let pen=CreatePen(0,if selected==Some(index) {2} else {1},if selected==Some(index) {rgb(0,120,170)} else {rgb(110,125,140)});
             let old_brush=SelectObject(dc,brush); let old_pen=SelectObject(dc,pen);
             RoundRect(dc,x,y,x+width,y+height,3,3); SelectObject(dc,old_pen); SelectObject(dc,old_brush); DeleteObject(pen); DeleteObject(brush);
             let text=wide(&format!("{}  {}",if e.kind=="checkbox" || e.kind=="checklist" {"☐"} else {""},e.label));
             let mut r=Rect {left:x+3,top:y+1,right:x+width-2,bottom:y+height-1};
-            SetTextColor(dc,rgb(27,42,56)); SetBkMode(dc,1); DrawTextW(dc,text.as_ptr(),-1,&mut r,0x20|0x8000|0x800);
+            SetTextColor(dc,e.color.unwrap_or_else(|| if layout.dark && (e.kind=="text" || e.kind=="label") {rgb(240,240,240)} else {rgb(27,42,56)})); SetBkMode(dc,1); DrawTextW(dc,text.as_ptr(),-1,&mut r,0x20|0x8000|0x800);
         }
     }
     unsafe fn design_view(active: bool) {
