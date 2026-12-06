@@ -108,6 +108,9 @@ mod windows {
     const ID_DESIGN_SIZE: usize = 308;
     const ID_DESIGN_APPLY: usize = 309;
     const ID_DESIGN_APPLY_STYLE: usize = 310;
+    const ID_DESIGN_FORE: usize = 311;
+    const ID_DESIGN_BG: usize = 312;
+    const ID_DESIGN_COLORS: usize = 313;
     const CB_ADDSTRING: u32 = 0x0143;
     const CB_GETCURSEL: u32 = 0x0147;
     const CB_SETCURSEL: u32 = 0x014e;
@@ -219,7 +222,7 @@ mod windows {
     const MUTED: u32 = rgb(153, 171, 194);
     const ACCENT: u32 = rgb(72, 195, 215);
     struct Theme { background: Handle, panel: Handle, editor: Handle, font_ui: Handle }
-    struct Design { code_tab: Handle, visual_tab: Handle, canvas: Handle, kinds: Handle, styles: Handle, add: Handle, help: Handle, text: Handle, size: Handle, apply: Handle, apply_style: Handle, active: bool, selected: Option<usize>, drag: Option<(usize,i32,i32)>, old_proc: isize }
+    struct Design { code_tab: Handle, visual_tab: Handle, canvas: Handle, kinds: Handle, styles: Handle, add: Handle, help: Handle, text: Handle, size: Handle, apply: Handle, apply_style: Handle, fore: Handle, bg: Handle, colors: Handle, active: bool, selected: Option<usize>, drag: Option<(usize,i32,i32)>, old_proc: isize }
     struct State { design: Design, hwnd: Handle, edit: Handle, list: Handle, search: Handle, detail: Handle, insert: Handle, visible: Vec<usize>, log: Handle, status: Handle, guide: Handle, title: Handle, subtitle: Handle, library_label: Handle, editor_label: Handle, log_label: Handle, buttons: Vec<Handle>, theme: Theme, old_edit_proc: isize, path: Option<PathBuf>, busy: bool, sender: Sender<String>, receiver: Receiver<String> }
     thread_local! { static STATE: RefCell<Option<State>> = const { RefCell::new(None) }; }
     fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() }
@@ -398,7 +401,7 @@ mod windows {
         SetFocus(edit); refresh();
     }
     unsafe fn layout(hwnd: Handle) {
-        let Some((edit,list,search,detail,insert,log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons,code_tab,visual_tab,canvas,kinds,styles,add,help,text,size,apply,apply_style,active)) = state(|s| (s.edit,s.list,s.search,s.detail,s.insert,s.log,s.status,s.guide,s.title,s.subtitle,s.library_label,s.editor_label,s.log_label,s.buttons.clone(),s.design.code_tab,s.design.visual_tab,s.design.canvas,s.design.kinds,s.design.styles,s.design.add,s.design.help,s.design.text,s.design.size,s.design.apply,s.design.apply_style,s.design.active)) else { return; };
+        let Some((edit,list,search,detail,insert,log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons,code_tab,visual_tab,canvas,kinds,styles,add,help,text,size,apply,apply_style,fore,bg_color,colors,active)) = state(|s| (s.edit,s.list,s.search,s.detail,s.insert,s.log,s.status,s.guide,s.title,s.subtitle,s.library_label,s.editor_label,s.log_label,s.buttons.clone(),s.design.code_tab,s.design.visual_tab,s.design.canvas,s.design.kinds,s.design.styles,s.design.add,s.design.help,s.design.text,s.design.size,s.design.apply,s.design.apply_style,s.design.fore,s.design.bg,s.design.colors,s.design.active)) else { return; };
         let mut rect = Rect {left:0,top:0,right:0,bottom:0}; GetClientRect(hwnd,&mut rect);
         let w=rect.right.max(760); let h=rect.bottom.max(600); let side=250;
         MoveWindow(title,20,13,400,35,1);
@@ -425,10 +428,13 @@ mod windows {
         MoveWindow(size,main_x+158,main_y+62,92,27,1);
         MoveWindow(apply,main_x+258,main_y+62,96,27,1);
         MoveWindow(apply_style,main_x+362,main_y+62,94,27,1);
-        MoveWindow(help,main_x,main_y+95,main_width,36,1);
-        MoveWindow(canvas,main_x,main_y+135,main_width,(log_y-main_y-162).max(80),1);
+        MoveWindow(fore,main_x,main_y+96,130,27,1);
+        MoveWindow(bg_color,main_x+138,main_y+96,130,27,1);
+        MoveWindow(colors,main_x+276,main_y+96,180,27,1);
+        MoveWindow(help,main_x,main_y+129,main_width,36,1);
+        MoveWindow(canvas,main_x,main_y+169,main_width,(log_y-main_y-196).max(80),1);
         ShowWindow(edit,if active {0} else {5});
-        for control in [kinds,styles,add,help,text,size,apply,apply_style,canvas] { ShowWindow(control,if active {5} else {0}); }
+        for control in [kinds,styles,add,help,text,size,apply,apply_style,fore,bg_color,colors,canvas] { ShowWindow(control,if active {5} else {0}); }
         MoveWindow(log_label,main_x,log_y-22,main_width,18,1);
         MoveWindow(log,main_x,log_y,main_width,log_height,1);
         MoveWindow(status,20,status_y,w-40,22,1);
@@ -529,6 +535,15 @@ mod windows {
         else { super::studio_design::modifier_fenetre(&source,if label.is_empty(){None}else{Some(&label)},if dimension.is_empty(){None}else{Some(&dimension)}) };
         match result { Ok(out) => if out != source { replace_source(edit,&out); }, Err(message)=>alert(hwnd,&message) }
     }
+    unsafe fn design_colors() {
+        let Some((edit,hwnd,fore,bg,index))=state(|s|(s.edit,s.hwnd,s.design.fore,s.design.bg,s.design.selected)) else { return; };
+        let Some(index)=index else { alert(hwnd,"Sélectionnez un contrôle compatible."); return; };
+        let source=get_text(edit); let text=get_text(fore); let background=get_text(bg);
+        if text.trim().is_empty() && background.trim().is_empty() { return; }
+        match super::studio_design::modifier_couleurs(&source,index,if text.trim().is_empty(){None}else{Some(text.trim())},if background.trim().is_empty(){None}else{Some(background.trim())}) {
+            Ok(out)=>if out!=source { replace_source(edit,&out); }, Err(message)=>alert(hwnd,&message),
+        }
+    }
     unsafe extern "system" fn canvas_proc(hwnd: Handle,msg:u32,w:Wparam,l:Lparam)->Resultat {
         let old=state(|s|s.design.old_proc).unwrap_or(0);
         let mouse_x=(l as u16 as i16) as i32; let mouse_y=((l as usize >> 16) as u16 as i16) as i32;
@@ -606,7 +621,7 @@ mod windows {
             WM_COMMAND => {
                 let id=w & 0xffff; let notification=(w >> 16) & 0xffff;
                 match id {
-                    ID_VIEW_CODE => design_view(false), ID_VIEW_DESIGN => design_view(true), ID_DESIGN_ADD => design_add(), ID_DESIGN_APPLY => design_apply(false), ID_DESIGN_APPLY_STYLE => design_apply(true),
+                    ID_VIEW_CODE => design_view(false), ID_VIEW_DESIGN => design_view(true), ID_DESIGN_ADD => design_add(), ID_DESIGN_APPLY => design_apply(false), ID_DESIGN_APPLY_STYLE => design_apply(true), ID_DESIGN_COLORS => design_colors(),
                     ID_NEW => new_file(), ID_OPEN => open(), ID_SAVE => { save(); },
                     ID_CHECK => start_task("check"), ID_BUILD => start_task("build"), ID_RUN => start_task("run"),
                     ID_ENV => { refresh(); }, ID_INSTALL => install_compiler(),
@@ -661,6 +676,11 @@ mod windows {
         let apply_style=control(instance,hwnd,"BUTTON","Style",BS_OWNERDRAW,ID_DESIGN_APPLY_STYLE);
         SendMessageW(text,EM_SETCUEBANNER,0,wide("Texte / indication").as_ptr() as isize);
         SendMessageW(size,EM_SETCUEBANNER,0,wide("Taille").as_ptr() as isize);
+        let fore=control(instance,hwnd,"EDIT","",WS_BORDER,ID_DESIGN_FORE);
+        let bg=control(instance,hwnd,"EDIT","",WS_BORDER,ID_DESIGN_BG);
+        let colors=control(instance,hwnd,"BUTTON","Appliquer couleurs",BS_OWNERDRAW,ID_DESIGN_COLORS);
+        SendMessageW(fore,EM_SETCUEBANNER,0,wide("Texte : #RRGGBB").as_ptr() as isize);
+        SendMessageW(bg,EM_SETCUEBANNER,0,wide("Fond : #RRGGBB").as_ptr() as isize);
         let help=control(instance,hwnd,"STATIC","Cliquez le fond pour la fenêtre ; glissez un contrôle. Style remplace ses styles.",0,306);
         for kind in super::studio_design::TYPES { SendMessageW(kinds,CB_ADDSTRING,0,wide(kind).as_ptr() as isize); }
         for style in super::studio_design::STYLES { SendMessageW(styles,CB_ADDSTRING,0,wide(style).as_ptr() as isize); }
@@ -679,14 +699,14 @@ mod windows {
         let editor_label=control(instance,hwnd,"STATIC","ÉDITEUR",0,108);
         let log_label=control(instance,hwnd,"STATIC","SORTIE",0,109);
         for button in &buttons { SendMessageW(*button,WM_SETFONT,font_ui as usize,1); }
-        for control in [code_tab,visual_tab,kinds,styles,add,help,text,size,apply,apply_style] { SendMessageW(control,WM_SETFONT,font_ui as usize,1); }
+        for control in [code_tab,visual_tab,kinds,styles,add,help,text,size,apply,apply_style,fore,bg,colors] { SendMessageW(control,WM_SETFONT,font_ui as usize,1); }
         SendMessageW(insert,WM_SETFONT,font_ui as usize,1);
         for control in [list,search,detail,guide,status,subtitle] { SendMessageW(control,WM_SETFONT,font_ui as usize,1); }
         for control in [edit,log] { SendMessageW(control,WM_SETFONT,font_code as usize,1); }
         SendMessageW(title,WM_SETFONT,font_title as usize,1);
         for control in [library_label,editor_label,log_label] { SendMessageW(control,WM_SETFONT,font_section as usize,1); }
         let (sender,receiver)=mpsc::channel();
-        STATE.with(|s| *s.borrow_mut()=Some(State { design: Design { code_tab,visual_tab,canvas,kinds,styles,add,help,text,size,apply,apply_style,active:false,selected:None,drag:None,old_proc:0 }, hwnd,edit,list,search,detail,insert,visible:Vec::new(),log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons,theme:Theme { background,panel,editor,font_ui },old_edit_proc:0,path:None,busy:false,sender,receiver }));
+        STATE.with(|s| *s.borrow_mut()=Some(State { design: Design { code_tab,visual_tab,canvas,kinds,styles,add,help,text,size,apply,apply_style,fore,bg,colors,active:false,selected:None,drag:None,old_proc:0 }, hwnd,edit,list,search,detail,insert,visible:Vec::new(),log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons,theme:Theme { background,panel,editor,font_ui },old_edit_proc:0,path:None,busy:false,sender,receiver }));
         let old=SetWindowLongPtrW(edit,-4,edit_proc as *const () as isize); change(|s|s.old_edit_proc=old);
         let old_canvas=SetWindowLongPtrW(canvas,-4,canvas_proc as *const () as isize); change(|s|s.design.old_proc=old_canvas);
         if let Some(arg) = env::args_os().nth(1) {
@@ -704,8 +724,8 @@ mod windows {
                 let ctrl = GetKeyState(0x11) < 0; let shift = GetKeyState(0x10) < 0; let alt = GetKeyState(0x12) < 0;
                 if !shift && !alt {
                     if ctrl && msg.wparam == 0x41 {
-                        let fields=state(|s|(s.design.text,s.design.size)).unwrap_or((0,0));
-                        let target=if msg.hwnd == search || msg.hwnd == detail || msg.hwnd == log || msg.hwnd == fields.0 || msg.hwnd == fields.1 { msg.hwnd } else { edit };
+                        let fields=state(|s|(s.design.text,s.design.size,s.design.fore,s.design.bg)).unwrap_or((0,0,0,0));
+                        let target=if msg.hwnd == search || msg.hwnd == detail || msg.hwnd == log || msg.hwnd == fields.0 || msg.hwnd == fields.1 || msg.hwnd == fields.2 || msg.hwnd == fields.3 { msg.hwnd } else { edit };
                         SendMessageW(target,EM_SETSEL,0,-1); SetFocus(target); continue;
                     }
                     let command = if ctrl { match msg.wparam { 0x53 => ID_SAVE, 0x4f => ID_OPEN, 0x4e => ID_NEW, 0x42 => ID_BUILD, _ => 0 } } else if msg.wparam == 0x74 { ID_RUN } else { 0 };

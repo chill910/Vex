@@ -1,0 +1,31 @@
+window "Listes avancees" size 640x440 light
+    set selection = ""
+    set indice = 0
+    set nombre = 0
+    input saisie "Texte de la tache" at 20, 20 width 260
+    dropdown priorite ["Basse", "Normale", "Haute"] at 300, 20 width 140
+    checkbox actif "Actif" at 455, 20 checked
+    checklist taches at 20, 65 size 580x180
+    text message "Choisissez une tache" at 20, 260
+    button "Ajouter" at 20, 300
+        add "{priorite} - {saisie}" to checklist taches
+        focus saisie
+    button "Inserer" at 140, 300
+        insert "Prioritaire : {saisie}" checked at 0 into checklist taches
+    button "Modifier" at 260, 300
+        set indice = selected_index of taches
+        set item indice of taches to "{priorite} - {saisie}"
+    button "Cocher" at 380, 300
+        set indice = selected_index of taches
+        set checked of item indice of taches to true
+    button "Actualiser" at 500, 300
+        set nombre = count of taches
+        set selection = selected_text of taches
+        if is_checked(taches, 0)
+            set text of message to "{nombre} lignes, premiere cochee"
+        else
+            set text of message to "{nombre} lignes, premiere non cochee"
+        set text of status to "Selection : {selection} | actif : {actif}"
+    status "Pret" at bottom
+    on select taches
+        set text of status to "Selection : {taches}"

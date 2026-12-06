@@ -36,24 +36,31 @@ try {
     $taille = [InterfaceTest]::GetDlgItem($parent, 308)
     $appliquer = [InterfaceTest]::GetDlgItem($parent, 309)
     $style = [InterfaceTest]::GetDlgItem($parent, 310)
-    if (@($edit,$code,$visuel,$canvas,$types,$styles,$ajouter,$texte,$taille,$appliquer,$style) -contains [IntPtr]::Zero) { throw 'Controle de construction absent.' }
+    $avantPlan = [InterfaceTest]::GetDlgItem($parent, 311)
+    $fond = [InterfaceTest]::GetDlgItem($parent, 312)
+    $couleurs = [InterfaceTest]::GetDlgItem($parent, 313)
+    if (@($edit,$code,$visuel,$canvas,$types,$styles,$ajouter,$texte,$taille,$appliquer,$style,$avantPlan,$fond,$couleurs) -contains [IntPtr]::Zero) { throw 'Controle de construction absent.' }
     $source = "window `"Demo`" size 500x300 light`r`n    text titre `"Ancien`" at 20, 20 color red # commentaire`r`n    button bouton `"OK`" at 20, 100`r`n        popup `"Titre`" `"Action intacte`"`r`n"
     [void][InterfaceTest]::Texte($edit, 0x000C, [IntPtr]::Zero, $source)
     Clic $visuel
     if (-not [InterfaceTest]::IsWindowVisible($canvas) -or [InterfaceTest]::IsWindowVisible($edit)) { throw 'Onglet graphique non visible.' }
     $r = [InterfaceTest+Rect]::new(); [void][InterfaceTest]::GetClientRect($canvas, [ref]$r)
-    $scale = [Math]::Min(1, [Math]::Min(($r.Right - 24) / 500, ($r.Bottom - 24) / 300))
+    $scale = [Math]::Min(1.0, [Math]::Min(($r.Right - 24) / 500.0, ($r.Bottom - 24) / 300.0))
     $x = 12 + [int][Math]::Floor(22 * $scale); $y = 12 + [int][Math]::Floor(22 * $scale)
     [void][InterfaceTest]::SendMessageW($canvas, 0x0201, [IntPtr]1, (Position $x $y))
     [void][InterfaceTest]::SendMessageW($canvas, 0x0202, [IntPtr]::Zero, (Position ($x+20) ($y+10)))
     $result = Texte $edit
-    if ($result -notmatch 'text titre "Ancien" at (?!20, 20)\d+, \d+ color red # commentaire' -or $result -notmatch 'popup "Titre" "Action intacte"') { throw 'Deplacement ou preservation des actions incorrect.' }
+    if ($result -notmatch 'text titre "Ancien" at (?!20, 20)\d+, \d+ color red # commentaire' -or $result -notmatch 'popup "Titre" "Action intacte"') { throw "Deplacement ou preservation des actions incorrect. Canvas: $($r.Right)x$($r.Bottom), scale=$scale, point=$x,$y. Source: $result" }
     [void][InterfaceTest]::Texte($texte, 0x000C, [IntPtr]::Zero, 'Nouveau')
     Clic $appliquer
     if ((Texte $edit) -notmatch 'text titre "Nouveau"') { throw 'Modification de texte incorrecte.' }
     [void][InterfaceTest]::SendMessageW($styles, 0x014E, [IntPtr]1, [IntPtr]::Zero)
     Clic $style
     if ((Texte $edit) -notmatch 'color white bg #256A8B.*# commentaire') { throw 'Application du style incorrecte.' }
+    [void][InterfaceTest]::Texte($avantPlan, 0x000C, [IntPtr]::Zero, '#FF0000')
+    [void][InterfaceTest]::Texte($fond, 0x000C, [IntPtr]::Zero, '#102030')
+    Clic $couleurs
+    if ((Texte $edit) -notmatch 'font "Segoe UI".*color #FF0000 bg #102030.*# commentaire') { throw 'Modification de couleurs incorrecte.' }
     [void][InterfaceTest]::SendMessageW($types, 0x014E, [IntPtr]6, [IntPtr]::Zero)
     Clic $ajouter
     $result = Texte $edit

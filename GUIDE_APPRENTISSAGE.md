@@ -8,7 +8,7 @@ Suivez l'installation Windows dans le [README](README.md). Un clone sur la bonne
 
 Dans Vex Studio, choisissez **Nouveau**, puis une fenêtre complète dans la bibliothèque. Le champ de recherche filtre les modèles ; sélectionnez-en un pour voir son aperçu et son contexte. Cliquez sur **Insérer le modèle** ou double-cliquez. Un projet complet ne s'insère que dans un document vide ; un fragment s'insère sur une ligne vide ou remplace la sélection. Adaptez les noms et l'indentation au programme.
 
-L'onglet **Interface** propose un aperçu, des contrôles à ajouter et des styles prédéfinis. Glissez un élément pour déplacer ses coordonnées dans le code ; sélectionnez-le pour modifier son texte ou sa taille quand son type le permet. **Style** remplace les styles de la déclaration. L'aperçu est schématique : les actions et menus non pris en charge doivent être traités dans le code. Les fichiers avec `import` restent modifiables dans l'éditeur de code seulement.
+L'onglet **Interface** propose un aperçu, des contrôles à ajouter et des styles prédéfinis. Glissez un élément pour déplacer ses coordonnées dans le code ; sélectionnez-le pour modifier son texte ou sa taille quand son type le permet. **Style** remplace les styles de la déclaration. Les champs de couleur et **Appliquer couleurs** changent seulement les couleurs renseignées. L'aperçu est schématique : les actions et menus non pris en charge doivent être traités dans le code. Les fichiers avec `import` restent modifiables dans l'éditeur de code seulement.
 
 Enregistrez en `.vx` avec **Enregistrer** ou Ctrl+S. **Vérifier** détecte les erreurs de syntaxe et de types, **Compiler** crée un `.exe` à côté de la source et **Lancer** construit puis exécute temporairement. Ces commandes enregistrent d'abord le document. Les messages apparaissent dans la zone de sortie ; l'indicateur de modification signale les changements non enregistrés. Ctrl+O ouvre, Ctrl+N crée, Ctrl+B compile, F5 lance et Ctrl+A sélectionne tout.
 
@@ -55,6 +55,7 @@ Les variables sont déclarées au niveau de la fenêtre et gardent leur type. Da
 - `examples/task_manager.vx` : liste graphique, sélection et sauvegarde.
 - `examples/checklist.vx` : éléments cochés, ajout et événements de cochage.
 - `examples/taskflow_checklist.vx` : sauvegarde et rechargement des états cochés.
+- `examples/listes_avancees.vx` : sélection, insertion, modification et état des lignes.
 - `examples/raccourcis.vx` : touches, déplacements, collisions et bip.
 - `examples/carte_stylisee.vx` : police, couleurs, bordure et panneau.
 

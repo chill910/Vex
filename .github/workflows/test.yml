@@ -21,11 +21,16 @@ jobs:
       - name: Compiler les applications exemples
         shell: pwsh
         run: |
-          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx', 'examples/texte_dynamique.vx', 'examples/raccourcis.vx', 'examples/carte_stylisee.vx', 'examples/checklist.vx', 'examples/taskflow_checklist.vx')) {
+          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx', 'examples/texte_dynamique.vx', 'examples/raccourcis.vx', 'examples/carte_stylisee.vx', 'examples/checklist.vx', 'examples/taskflow_checklist.vx', 'examples/listes_avancees.vx')) {
             & .\target\release\vex.exe build $source
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             if (-not (Test-Path ([IO.Path]::ChangeExtension($source, '.exe')))) { throw "Exécutable absent : $source" }
           }
+      - name: Vérifier le dossier de sortie choisi
+        shell: pwsh
+        run: |
+          try { .\tests\sortie_windows.ps1 -Vex .\target\release\vex.exe }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
       - name: Vérifier les contrôles dynamiques
         shell: pwsh
         run: |
@@ -41,6 +46,11 @@ jobs:
         run: |
           try { .\tests\checklist_fichiers_windows.ps1 -Executable .\examples\taskflow_checklist.exe }
           catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+      - name: Vérifier les opérations avancées de listes
+        shell: pwsh
+        run: |
+          try { .\tests\listes_avancees_windows.ps1 -Executable .\examples\listes_avancees.exe }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
       - name: Vérifier la checklist avec TinyCC
         shell: pwsh
         run: |
@@ -52,6 +62,10 @@ jobs:
           & .\target\release\vex.exe build .\examples\taskflow_checklist.vx
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           try { .\tests\checklist_fichiers_windows.ps1 -Executable .\examples\taskflow_checklist.exe }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+          & .\target\release\vex.exe build .\examples\listes_avancees.vx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          try { .\tests\listes_avancees_windows.ps1 -Executable .\examples\listes_avancees.exe }
           catch { Write-Output "::error::$($_.Exception.Message)"; throw }
       - name: Vérifier les événements clavier
         shell: pwsh
