@@ -75,6 +75,29 @@ if ($Local) {
 }
 $studio = Join-Path $binDir 'vex_studio.exe'
 $icon = Join-Path $binDir 'vex_studio.ico'
+$classes = 'HKCU:\Software\Classes'
+$association = @{
+    '.vx' = 'Vex.SourceFile'
+    'Vex.SourceFile' = 'Source Vex'
+    'Vex.SourceFile\DefaultIcon' = '"{0}",0' -f $studio
+    'Vex.SourceFile\shell\open\command' = '"{0}" "%1"' -f $studio
+}
+foreach ($key in $association.Keys) {
+    $path = Join-Path $classes $key
+    New-Item -Path $path -Force | Out-Null
+    Set-Item -LiteralPath $path -Value $association[$key]
+}
+if (-not ('VexAssociationNotification' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class VexAssociationNotification {
+    [DllImport("shell32.dll")]
+    public static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
+}
+'@
+}
+[VexAssociationNotification]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
 $shell = New-Object -ComObject WScript.Shell
 $desktop = [Environment]::GetFolderPath('DesktopDirectory')
 $programs = [Environment]::GetFolderPath('Programs')

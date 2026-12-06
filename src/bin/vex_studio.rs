@@ -84,6 +84,7 @@ mod windows {
     const ID_FOLDER: usize = 207;
     const ID_ENV: usize = 208;
     const ID_INSTALL: usize = 209;
+    const ID_ASSOCIER: usize = 210;
     const SNIPPETS: &[(&str, &str)] = &[
         ("Fenêtre", "window \"Mon application\" size 720x480 light\r\n    text \"Bonjour\" at 20, 20\r\n"),
         ("Texte", "    text \"Bonjour\" at 20, 20\r\n"),
@@ -160,6 +161,35 @@ mod windows {
     #[link(name="comdlg32")]
     extern "system" { fn GetOpenFileNameW(data: *mut OpenFile) -> i32; fn GetSaveFileNameW(data: *mut OpenFile) -> i32; fn CommDlgExtendedError() -> u32; }
 
+    #[link(name="advapi32")]
+    extern "system" {
+        fn RegCreateKeyExW(key: Handle, subkey: *const u16, reserved: u32, class: *const u16, options: u32, access: u32, security: *const std::ffi::c_void, result: *mut Handle, disposition: *mut u32) -> i32;
+        fn RegSetValueExW(key: Handle, name: *const u16, reserved: u32, kind: u32, data: *const u8, length: u32) -> i32;
+        fn RegCloseKey(key: Handle) -> i32;
+    }
+    #[link(name="shell32")]
+    extern "system" { fn SHChangeNotify(event: i32, flags: u32, item1: *const std::ffi::c_void, item2: *const std::ffi::c_void); }
+
+    fn inscrire_association() -> Result<(), String> {
+        let local = env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA est indisponible.")?;
+        let studio = PathBuf::from(local).join("Vex/bin/vex_studio.exe");
+        if !studio.is_file() { return Err("Installez d'abord Vex Studio dans votre profil avec install.ps1.".into()); }
+        let studio = studio.to_str().ok_or("Le chemin d'installation est invalide.")?;
+        let command = format!("\"{studio}\" \"%1\"");
+        let icon = format!("\"{studio}\",0");
+        for (key, value) in [(r"Software\Classes\.vx", "Vex.SourceFile"), (r"Software\Classes\Vex.SourceFile", "Source Vex"), (r"Software\Classes\Vex.SourceFile\DefaultIcon", icon.as_str()), (r"Software\Classes\Vex.SourceFile\shell\open\command", command.as_str())] {
+            let mut handle = 0;
+            let status = unsafe { RegCreateKeyExW(0x80000001u32 as i32 as isize, wide(key).as_ptr(), 0, ptr::null(), 0, 0x0002, ptr::null(), &mut handle, ptr::null_mut()) };
+            if status != 0 { return Err(format!("Création de la clé {key} impossible : {}", std::io::Error::from_raw_os_error(status))); }
+            let data = wide(value);
+            let status = unsafe { RegSetValueExW(handle, ptr::null(), 0, 1, data.as_ptr() as *const u8, (data.len()*2) as u32) };
+            unsafe { RegCloseKey(handle); }
+            if status != 0 { return Err(format!("Écriture de la clé {key} impossible : {}", std::io::Error::from_raw_os_error(status))); }
+        }
+        unsafe { SHChangeNotify(0x08000000, 0, ptr::null(), ptr::null()); }
+        Ok(())
+    }
+
     const fn rgb(r: u8, g: u8, b: u8) -> u32 { r as u32 | ((g as u32) << 8) | ((b as u32) << 16) }
     const BACKGROUND: u32 = rgb(12, 18, 32);
     const PANEL: u32 = rgb(22, 31, 48);
@@ -231,18 +261,20 @@ mod windows {
             IDYES => save(), IDNO => true, _ => false
         }
     }
+    unsafe fn charger_fichier(path: PathBuf) -> Result<(), String> {
+        let source = fs::read_to_string(&path).map_err(|e| format!("Ouverture impossible (UTF-8 requis) : {e}"))?;
+        if source.contains('\0') || source.len() > 2_000_000 { return Err("Le fichier est trop volumineux ou contient un octet nul.".into()); }
+        if let Some(edit) = state(|s| s.edit) {
+            set_text(edit, &super::texte_editeur(&source)); SendMessageW(edit, EM_SETMODIFY, 0, 0);
+            change(|s| s.path=Some(path)); refresh();
+        }
+        Ok(())
+    }
     unsafe fn open() {
         if !confirm_discard() { return; }
-        let Some((hwnd,edit)) = state(|s| (s.hwnd,s.edit)) else { return; };
+        let Some(hwnd) = state(|s| s.hwnd) else { return; };
         let Some(path) = file_dialog(hwnd,false) else { return; };
-        match fs::read_to_string(&path) {
-            Ok(s) if !s.contains('\0') && s.len() <= 2_000_000 => {
-                let content = super::texte_editeur(&s);
-                set_text(edit,&content); SendMessageW(edit,EM_SETMODIFY,0,0); change(|s| s.path=Some(path)); refresh();
-            }
-            Ok(_) => alert(hwnd,"Le fichier est trop volumineux ou contient un octet nul."),
-            Err(e) => alert(hwnd,&format!("Ouverture impossible (UTF-8 requis) : {e}")),
-        }
+        if let Err(e) = charger_fichier(path) { alert(hwnd,&e); }
     }
     unsafe fn new_file() {
         if !confirm_discard() { return; }
@@ -312,7 +344,9 @@ mod windows {
         SelectObject(item.dc,old_brush); SelectObject(item.dc,old_pen);
         DeleteObject(brush); DeleteObject(pen);
         let font=state(|s|s.theme.font_ui).unwrap_or(0);
-        let old_font=if font != 0 { SelectObject(item.dc,font) } else { 0 };
+        let small=if item.control_id as usize == ID_ASSOCIER { CreateFontW(-12,0,0,0,500,0,0,0,1,0,0,5,0,wide("Segoe UI").as_ptr()) } else { 0 };
+        let selected=if small != 0 { small } else { font };
+        let old_font=if selected != 0 { SelectObject(item.dc,selected) } else { 0 };
         SetTextColor(item.dc,if accent { rgb(255,255,255) } else { TEXT }); SetBkMode(item.dc,1);
         let text=wide(&get_text(item.hwnd));
         DrawTextW(item.dc,text.as_ptr(),-1,&mut item.rect,0x0001|0x0004|0x0020);
@@ -321,6 +355,7 @@ mod windows {
             DrawFocusRect(item.dc,&focus);
         }
         if old_font != 0 { SelectObject(item.dc,old_font); }
+        if small != 0 { DeleteObject(small); }
     }
     unsafe extern "system" fn edit_proc(hwnd: Handle,msg:u32,w:Wparam,l:Lparam)->Resultat {
         let old=state(|s|s.old_edit_proc).unwrap_or(0);
@@ -353,6 +388,7 @@ mod windows {
                     ID_NEW => new_file(), ID_OPEN => open(), ID_SAVE => { save(); },
                     ID_CHECK => start_task("check"), ID_BUILD => start_task("build"), ID_RUN => start_task("run"),
                     ID_ENV => { refresh(); }, ID_INSTALL => install_compiler(),
+                    ID_ASSOCIER => match inscrire_association() { Ok(()) => alert(hwnd,"Association enregistrée. Si Windows utilise déjà une autre application par défaut, choisissez Vex Studio dans les paramètres Windows."), Err(e) => alert(hwnd,&e) },
                     ID_FOLDER => { if let Some(path) = state(|s|s.path.clone()).flatten() { if let Some(dir) = path.parent() { if let Err(e)=Command::new("explorer.exe").arg(dir).spawn() { alert(hwnd,&e.to_string()); } } } else { alert(hwnd,"Enregistrez d'abord votre fichier."); } },
                     ID_SNIPPETS if notification == 2 => { if let Some((list,edit))=state(|s|(s.list,s.edit)) { let index=SendMessageW(list,LB_GETCURSEL,0,0); if index != LB_ERR { if let Some((_,text))=SNIPPETS.get(index as usize) { SendMessageW(edit,EM_REPLACESEL,1,wide(text).as_ptr() as isize); SetFocus(edit); } } } },
                     ID_EDIT => { refresh(); }, _ => ()
@@ -385,7 +421,7 @@ mod windows {
         if RegisterClassW(&wc)==0 { return; }
         let hwnd=CreateWindowExW(0,class.as_ptr(),wide("Vex Studio").as_ptr(),0x00cf0000,0x80000000u32 as i32,0x80000000u32 as i32,1100,760,0,0,instance,ptr::null_mut());
         if hwnd==0 { return; }
-        let buttons: Vec<Handle> = [(ID_NEW,"Nouveau"),(ID_OPEN,"Ouvrir"),(ID_SAVE,"Sauvegarder"),(ID_CHECK,"Vérifier"),(ID_BUILD,"Compiler"),(ID_RUN,"Lancer"),(ID_FOLDER,"Dossier"),(ID_ENV,"Environnement"),(ID_INSTALL,"Installer TCC")].iter().map(|(id,title)|control(instance,hwnd,"BUTTON",title,BS_OWNERDRAW,*id)).collect();
+        let buttons: Vec<Handle> = [(ID_NEW,"Nouveau"),(ID_OPEN,"Ouvrir"),(ID_SAVE,"Sauvegarder"),(ID_CHECK,"Vérifier"),(ID_BUILD,"Compiler"),(ID_RUN,"Lancer"),(ID_FOLDER,"Dossier"),(ID_ENV,"Environnement"),(ID_INSTALL,"Installer TCC"),(ID_ASSOCIER,"Associer les fichiers .vx")].iter().map(|(id,title)|control(instance,hwnd,"BUTTON",title,BS_OWNERDRAW,*id)).collect();
         let edit=control(instance,hwnd,"EDIT","",WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN,ID_EDIT);
         let list=control(instance,hwnd,"LISTBOX","",WS_BORDER|WS_VSCROLL|1,ID_SNIPPETS);
         let log=control(instance,hwnd,"EDIT","",WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_READONLY,102);
@@ -405,6 +441,14 @@ mod windows {
         let (sender,receiver)=mpsc::channel();
         STATE.with(|s| *s.borrow_mut()=Some(State { hwnd,edit,list,log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons,theme:Theme { background,panel,editor,font_ui },old_edit_proc:0,path:None,busy:false,sender,receiver }));
         let old=SetWindowLongPtrW(edit,-4,edit_proc as *const () as isize); change(|s|s.old_edit_proc=old);
+        if let Some(arg) = env::args_os().nth(1) {
+            if !arg.is_empty() {
+                let path = PathBuf::from(arg);
+                if path.extension().map(|ext| ext.eq_ignore_ascii_case("vx")).unwrap_or(false) {
+                    let _ = charger_fichier(path);
+                }
+            }
+        }
         layout(hwnd); refresh(); SetTimer(hwnd,1,150,0); ShowWindow(hwnd,1); UpdateWindow(hwnd);
         let mut msg:Message=std::mem::zeroed(); while GetMessageW(&mut msg,0,0,0)>0 { TranslateMessage(&msg); DispatchMessageW(&msg); }
         for object in [background,panel,editor,font_ui,font_code,font_title,font_section] { if object != 0 { DeleteObject(object); } }

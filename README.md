@@ -188,3 +188,9 @@ La barre d'état suit la largeur de la fenêtre. `dark` colore son fond et les l
 ## Limites importantes
 
 Les enregistrements, listes de données générales, fonctions, boucle `for`, contrôles de tableau et de menu, opérations de fichiers générales, JSON, processus et boîtes de dialogue de fichiers ne sont **pas implémentés**. Les actions de liste ci-dessus sont spécialisées et ne remplacent pas ces fonctionnalités. Les instructions inconnues sont rejetées. Le gestionnaire de tâches est une démonstration limitée, et non l'application complète initialement demandée. Ce prototype n'est pas une version 1.0 prête pour la production.
+
+### Ouvrir les fichiers `.vx` avec Vex Studio
+
+L'installation enregistre l'association `.vx` dans le profil Windows courant, sans droits administrateur. Double-cliquez sur un fichier `.vx` pour l'ouvrir dans Studio, ou utilisez le bouton **Associer les fichiers .vx** pour réparer l'association. Si Windows conserve une autre application choisie par défaut, sélectionnez Vex Studio dans les paramètres des applications par défaut. On peut aussi lancer Studio avec le chemin du fichier en argument ; un chemin vide ou invalide ouvre un éditeur vierge. Les fichiers ouverts doivent être encodés en UTF-8.
+
+L'icône est intégrée à l'exécutable à la compilation par `build.rs`, sans compilateur de ressources externe. La chaîne de compilation et l'éditeur de liens Windows restent nécessaires.

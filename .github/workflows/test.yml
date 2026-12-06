@@ -48,8 +48,22 @@ jobs:
       - name: Installer localement et démarrer Vex Studio
         shell: pwsh
         run: |
-          & .\install.ps1 -Local
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $originalPath = $env:Path
+          try {
+            $env:Path = (@($env:Path -split ';' | Where-Object {
+              $dir = $_
+              $dir -and -not (@('rc.exe', 'llvm-rc.exe', 'windres.exe', 'windres') | Where-Object { Test-Path -LiteralPath (Join-Path $dir $_) -PathType Leaf })
+            })) -join ';'
+            foreach ($tool in @('rc.exe', 'llvm-rc.exe', 'windres.exe')) {
+              if (Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue) { throw "$tool encore accessible." }
+            }
+            cargo clean --release
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            cargo build --release --locked
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & .\install.ps1 -Local
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally { $env:Path = $originalPath }
           $studio = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.exe'
           if (-not (Test-Path -LiteralPath $studio)) { throw 'Installation de Vex Studio absente.' }
           $icon = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.ico'
@@ -72,3 +86,10 @@ jobs:
               if (-not $process.WaitForExit(3000)) { $process.Kill(); $process.WaitForExit() }
             }
           }
+
+      - name: Vérifier l'icône, l'ouverture et l'association Studio
+        shell: pwsh
+        run: |
+          $studio = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.exe'
+          try { .\tests\studio_windows.ps1 -Studio $studio }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
