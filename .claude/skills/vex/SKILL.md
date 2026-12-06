@@ -23,7 +23,41 @@ Utiliser ce skill lorsque la demande concerne une source `.vx`, Vex Studio ou le
 - Styles pour contrôles compatibles : `color`, `bg`, `border`, `border_width`, `padding`, `font`, `size`, `bold`, `italic` ; vérifier les restrictions par type dans la référence. Un panneau est visuel, pas un conteneur.
 - Les fichiers relatifs utilisent le répertoire courant ; l'interface générée utilise les API ANSI et peut mal afficher les caractères non ASCII. Éviter de promettre l'Unicode complet.
 
-## Exemple complet
+## Formes obligatoires pour les champs et listes
+
+Respecter chaque mot et chaque argument, y compris les guillemets, la virgule et les dimensions :
+
+- Un champ s'écrit `input champ_tache "Votre tache" at 20, 50 width 250`. La chaîne et `width` sont obligatoires : `input champ_tache at 20, 50` est invalide. La chaîne est une indication visuelle, pas une valeur initiale ; utiliser `set text of champ_tache to "..."` pour définir une valeur.
+- Une liste graphique s'écrit `list liste_taches at 20, 205 size 460x90`. `size largeurxhauteur` est obligatoire : `list liste_taches at 20, 205` est invalide.
+- Ajouter un texte s'écrit `add "{champ_tache}" to list liste_taches`. Le mot `list` est obligatoire : `add "{champ_tache}" to liste_taches` est invalide. Les champs et les variables référencés entre accolades doivent exister.
+- Pour modifier un libellé, le nommer : `text compteur "Taches ajoutees : 0" at 270, 165`, puis utiliser `set text of compteur to "Taches ajoutees : {total}"`. La variable `total` doit être déclarée au niveau de la fenêtre, par exemple `set total = 0`.
+- Réinitialiser un compteur ne vide pas automatiquement la liste. Utiliser `clear list liste_taches` uniquement si la demande inclut aussi la suppression des éléments.
+
+### Exemple de gestionnaire de tâches complet
+
+Fichier `gestionnaire_taches.vx` :
+
+```vex
+window "Gestionnaire de taches" size 520x340 light
+    set total = 0
+    text "Nouvelle tache :" at 20, 20
+    input champ_tache "Votre tache" at 20, 50 width 250
+    text "Priorite (Normale / Haute / Basse) :" at 20, 90
+    input champ_prio "Normale" at 20, 120 width 250
+    button btn_ajouter "Ajouter" at 20, 160
+        set total = total + 1
+        add "{champ_prio} - {champ_tache}" to list liste_taches
+        set text of compteur to "Taches ajoutees : {total}"
+    button btn_reset "Reinitialiser" at 140, 160
+        set total = 0
+        set text of compteur to "Taches ajoutees : 0"
+    text compteur "Taches ajoutees : 0" at 270, 165
+    list liste_taches at 20, 205 size 460x90
+```
+
+La priorité est un champ libre : son indication « Normale » ne constitue pas une valeur par défaut et aucune validation de priorité ou de champ vide n'est effectuée dans cet exemple. Le bouton de réinitialisation ne vide pas la liste.
+
+## Autre exemple complet
 
 Fichier `exemple.vx` :
 
@@ -41,7 +75,7 @@ window "Compteur" size 420x220 light
 
 ## Vérifier et dépanner
 
-1. Enregistrer la source en UTF-8 sans BOM et lancer `vex check exemple.vx`. Si le dépôt est disponible mais Vex non installé, construire avec `cargo build --release --locked --bins`, puis utiliser `target/release/vex check exemple.vx` sur Linux ou `target\release\vex.exe check exemple.vx` sur Windows. `check` ne vérifie ni l'exécution Windows ni la compilation C.
+1. Avant de livrer du code, relire les formes obligatoires ci-dessus, enregistrer la source en UTF-8 sans BOM et lancer `vex check exemple.vx` quand le compilateur est accessible. Si la vérification est impossible, le dire explicitement et ne pas prétendre que le code a été vérifié. Si le dépôt est disponible mais Vex non installé, construire avec `cargo build --release --locked --bins`, puis utiliser `target/release/vex check exemple.vx` sur Linux ou `target\release\vex.exe check exemple.vx` sur Windows. `check` ne vérifie ni l'exécution Windows ni la compilation C.
 2. Corriger la première erreur signalée : indentation en espaces, chaîne entre guillemets, virgule, identifiant unique, type ou référence à un contrôle compatible. Recommencer jusqu'au succès.
 3. Sur Windows équipé d'un compilateur C, lancer `vex build exemple.vx`, puis tester `exemple.exe` et ses événements manuellement. `vex run exemple.vx` produit un exécutable temporaire et attend sa fermeture. Ne pas prétendre avoir testé l'interface si Windows ou le compilateur C ne sont pas disponibles.
 4. Pour un modèle Studio, insérer sur une ligne vide ou remplacer une sélection ; un projet complet exige un document vide. Adapter les noms et vérifier le fichier entier.
