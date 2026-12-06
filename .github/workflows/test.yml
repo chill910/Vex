@@ -28,7 +28,9 @@ jobs:
           }
       - name: Vérifier les contrôles dynamiques
         shell: pwsh
-        run: .\tests\smoke_controles.ps1 -Executable .\examples\texte_dynamique.exe
+        run: |
+          try { .\tests\smoke_controles.ps1 -Executable .\examples\texte_dynamique.exe }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
       - name: Démarrer le gestionnaire de tâches
         shell: pwsh
         run: |
