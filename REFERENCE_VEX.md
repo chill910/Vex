@@ -21,10 +21,11 @@ Les noms sont uniques dans le programme, composés de lettres ASCII, chiffres ou
 | `checkbox actif "Actif" at 20, 100 checked` | Case nommée ; `checked` est facultatif. |
 | `dropdown choix ["Un", "Deux"] at 220, 100 width 140` | Liste déroulante nommée, avec choix littéraux. |
 | `list elements at 20, 150 size 400x200` | Liste graphique nommée. |
+| `checklist taches at 20, 150 size 400x200` | Liste graphique nommée avec cases à cocher et dimensions positives. |
 | `panel carte at 10, 10 size 450x200 bg #102030 border gold` | Panneau visuel nommé, dessiné derrière les autres contrôles. |
 | `status "Pret" at bottom` | Barre d'état unique, redimensionnée avec la fenêtre. |
 
-Les panneaux ne sont pas des conteneurs hiérarchiques : les autres contrôles restent enfants de la fenêtre. Un `text` ou `button` doit être nommé pour être modifié par son nom. `input`, `textarea`, `checkbox`, `dropdown`, `list` et `panel` sont nécessairement nommés. Une liste graphique n'est pas une liste de données générale.
+Les panneaux ne sont pas des conteneurs hiérarchiques : les autres contrôles restent enfants de la fenêtre. Un `text` ou `button` doit être nommé pour être modifié par son nom. `input`, `textarea`, `checkbox`, `dropdown`, `list`, `checklist` et `panel` sont nécessairement nommés. Une liste graphique n'est pas une liste de données générale.
 
 ## Styles
 
@@ -42,9 +43,9 @@ Dans les chaînes de `popup`, `set text of` et `add "..." to list`, `{nom}` inte
 
 ## Événements
 
-Les blocs `on start`, `on close`, `every N seconds`, `every N ms`, `after N ms`, `on change nom`, `on select nom`, `on double_click nom`, `on key "Escape"` et `on shortcut "Ctrl+S"` contiennent des actions indentées. `after` s'exécute une fois ; les périodes doivent être positives. Les minuteurs utilisent le fil d'interface Windows et ne garantissent pas une cadence exacte.
+Les blocs `on start`, `on close`, `every N seconds`, `every N ms`, `after N ms`, `on change nom`, `on select nom`, `on double_click nom`, `on check nom`, `on uncheck nom`, `on key "Escape"` et `on shortcut "Ctrl+S"` contiennent des actions indentées. `after` s'exécute une fois ; les périodes doivent être positives. Les minuteurs utilisent le fil d'interface Windows et ne garantissent pas une cadence exacte.
 
-`on change` cible un champ `input` ou `textarea` ; `on select` cible une `list` ou un `dropdown` ; `on double_click` cible une `list`. Une modification d'un champ depuis son propre gestionnaire peut déclencher à nouveau l'événement. `on start` et `on close` sont uniques ; un événement de contrôle ou raccourci ne peut pas être déclaré deux fois pour la même cible. `close` est interdit dans `on close`.
+`on change` cible un champ `input` ou `textarea` ; `on select` cible une `list`, une `checklist` ou un `dropdown` ; `on double_click` cible une `list` ou une `checklist`. `on check` et `on uncheck` ciblent uniquement une `checklist`. Une modification d'un champ depuis son propre gestionnaire peut déclencher à nouveau l'événement. `on start` et `on close` sont uniques ; un événement de contrôle ou raccourci ne peut pas être déclaré deux fois pour la même cible. `close` est interdit dans `on close`.
 
 Les touches comprennent lettres et chiffres, `Left`, `Right`, `Up`, `Down`, `Space`, `Escape` ou `Esc`, `Enter`, `Tab`, `Delete`, `Backspace` et `F1` à `F12`. `on key` attend une touche sans modificateur ; `on shortcut` attend au moins `Ctrl`, `Shift` ou `Alt`. Les événements clavier interceptent les touches correspondantes de la fenêtre et de ses contrôles : elles ne sont alors pas transmises au champ actif. Voir `examples/raccourcis.vx`.
 
@@ -70,6 +71,16 @@ Les actions s'utilisent sous un bouton ou un événement, et peuvent être imbri
 - `remove selected from list elements` supprime la sélection ; la forme terminée par `confirmed` demande confirmation.
 - `clear list elements` vide la liste.
 - `load list elements from "elements.txt"` charge les lignes ; `save list elements to "elements.txt"` les enregistre. Ajouter `if checked actif` conditionne l'enregistrement à une case cochée.
+
+### Listes à cases à cocher
+
+- `checklist taches at 20, 235 size 460x95` déclare une liste à cases ; aucun style personnalisé n'est accepté pour ce contrôle.
+- `add "{champ_prio} - {champ_tache}" to checklist taches` ajoute une case décochée ; ajouter `checked` juste avant `to` la crée cochée. Les interpolations suivent les mêmes règles que pour `list`.
+- L'utilisateur clique sur la case ou sélectionne une ligne et appuie sur Espace pour changer son état. `on check taches` et `on uncheck taches` s'exécutent après le changement. L'ajout, la suppression et l'effacement ne déclenchent pas ces événements ; `on select` et `on double_click` restent disponibles.
+- `remove selected from checklist taches` supprime la ligne sélectionnée sans confirmation ; `clear checklist taches` vide la liste. Ces commandes ne s'utilisent pas avec `list`, et les commandes de sauvegarde, chargement et suppression confirmée de `list` ne s'appliquent pas aux checklists.
+- Le langage ne fournit pas encore de lecture de l'élément sélectionné ou de son état ni de sauvegarde des états. Les événements ne fournissent pas l'identité de la ligne. Une checklist ne remplace pas une collection de données générale.
+
+Voir `examples/checklist.vx`.
 
 ### Fichiers
 

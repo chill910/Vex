@@ -51,6 +51,7 @@ Les variables sont déclarées au niveau de la fenêtre et gardent leur type. Da
 - `examples/conditions.vx` : conditions et boucles. Attention : une boucle longue bloque l'interface.
 - `examples/notes.vx` : zone multiligne et dialogues d'ouverture et d'enregistrement.
 - `examples/task_manager.vx` : liste graphique, sélection et sauvegarde.
+- `examples/checklist.vx` : éléments cochés, ajout et événements de cochage.
 - `examples/raccourcis.vx` : touches, déplacements, collisions et bip.
 - `examples/carte_stylisee.vx` : police, couleurs, bordure et panneau.
 

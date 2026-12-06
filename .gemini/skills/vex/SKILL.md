@@ -16,10 +16,10 @@ Utiliser ce skill lorsque la demande concerne une source `.vx`, Vex Studio ou le
 
 ## Syntaxe essentielle
 
-- `text` et `button` peuvent être nommés ; un contrôle doit être nommé pour être modifié. `input`, `textarea`, `checkbox`, `dropdown`, `list` et `panel` sont nommés. `status` désigne la barre d'état unique.
+- `text` et `button` peuvent être nommés ; un contrôle doit être nommé pour être modifié. `input`, `textarea`, `checkbox`, `dropdown`, `list`, `checklist` et `panel` sont nommés. `status` désigne la barre d'état unique.
 - `set count = 0` au niveau de la fenêtre déclare une variable ; `set count = count + 1` dans une action la modifie. Types : nombre, texte, booléen ; pas de changement de type ni de concaténation de texte.
 - Les actions `popup`, `set text of` et `add "..." to list` interpolent `{nom}` pour les champs et variables. Une initialisation de chaîne n'interpole pas ces valeurs.
-- Événements : `on start`, `on close`, `on change champ`, `on select liste`, `on double_click liste`, `on key "Escape"`, `on shortcut "Ctrl+S"`, `every 100 ms`, `every 30 seconds`, `after 500 ms`. Les gestionnaires et les boucles s'exécutent sur le fil d'interface ; éviter tout traitement bloquant.
+- Événements : `on start`, `on close`, `on change champ`, `on select liste`, `on double_click liste`, `on check liste`, `on uncheck liste`, `on key "Escape"`, `on shortcut "Ctrl+S"`, `every 100 ms`, `every 30 seconds`, `after 500 ms`. Les gestionnaires et les boucles s'exécutent sur le fil d'interface ; éviter tout traitement bloquant.
 - Styles pour contrôles compatibles : `color`, `bg`, `border`, `border_width`, `padding`, `font`, `size`, `bold`, `italic` ; vérifier les restrictions par type dans la référence. Un panneau est visuel, pas un conteneur.
 - Les fichiers relatifs utilisent le répertoire courant ; l'interface générée utilise les API ANSI et peut mal afficher les caractères non ASCII. Éviter de promettre l'Unicode complet.
 
@@ -32,6 +32,14 @@ Respecter chaque mot et chaque argument, y compris les guillemets, la virgule et
 - Ajouter un texte s'écrit `add "{champ_tache}" to list liste_taches`. Le mot `list` est obligatoire : `add "{champ_tache}" to liste_taches` est invalide. Les champs et les variables référencés entre accolades doivent exister.
 - Pour modifier un libellé, le nommer : `text compteur "Taches ajoutees : 0" at 270, 165`, puis utiliser `set text of compteur to "Taches ajoutees : {total}"`. La variable `total` doit être déclarée au niveau de la fenêtre, par exemple `set total = 0`.
 - Réinitialiser un compteur ne vide pas automatiquement la liste. Utiliser `clear list liste_taches` uniquement si la demande inclut aussi la suppression des éléments.
+
+## Checklist : cases à cocher dans une liste
+
+- Déclarer `checklist liste_taches at 20, 235 size 460x95` : le nom et la taille positive sont obligatoires.
+- Ajouter une ligne décochée avec `add "{champ_prio} - {champ_tache}" to checklist liste_taches`, ou cochée avec `add "{champ_prio} - {champ_tache}" checked to checklist liste_taches`. Les champs interpolés doivent être déclarés.
+- `on check liste_taches` et `on uncheck liste_taches` contiennent des actions indentées et se déclenchent après un changement effectué par l'utilisateur, pas après un ajout. L'utilisateur clique sur la case ou sélectionne la ligne et appuie sur Espace.
+- `remove selected from checklist liste_taches` et `clear checklist liste_taches` suppriment respectivement la sélection et toutes les lignes. `on select` et `on double_click` sont aussi disponibles.
+- Ne pas inventer de lecture du texte sélectionné, d'indice, d'état ou de sauvegarde des cases : ces fonctions ne sont pas encore proposées. Les événements ne donnent pas l'identité de l'élément. Les styles personnalisés et les opérations de fichiers de `list` ne s'appliquent pas à `checklist`. Voir `examples/checklist.vx` pour un programme complet vérifiable.
 
 ### Exemple de gestionnaire de tâches complet
 

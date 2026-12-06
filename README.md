@@ -73,7 +73,7 @@ Les boutons **Vérifier**, **Compiler** et **Lancer** enregistrent d'abord le do
 - [Skill pour assistants IA](UTILISER_SKILL_IA.md) : utilisation avec des clients compatibles Claude, Gemini et d'autres assistants.
 - `examples/` : exemples de programmes Vex complets.
 
-Les applications générées utilisent actuellement des API Windows ANSI : l'affichage des caractères non ASCII dépend de la page de codes. Les fonctions `task`, les listes générales, JSON, HTTP et canvas ne sont pas encore implémentés ; les listes disponibles sont des contrôles graphiques.
+Les applications générées utilisent actuellement des API Windows ANSI : l'affichage des caractères non ASCII dépend de la page de codes. Les fonctions `task`, les listes générales, JSON, HTTP et canvas ne sont pas encore implémentés ; `list` et `checklist` sont des contrôles graphiques. Voir `examples/checklist.vx` pour les cases à cocher.
 
 ## Tests et sécurité
 
