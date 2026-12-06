@@ -15,7 +15,16 @@ fn tokens(s: &str) -> Result<Vec<String>, String> {
     let mut chars = s.chars().peekable();
     while let Some(&c) = chars.peek() {
         if c.is_whitespace() { chars.next(); continue; }
-        if c == '#' { break; }
+        if c == '#' {
+            let tail: String = chars.clone().take(7).collect();
+            let next = chars.clone().nth(7);
+            let color_expected = out.last().map(String::as_str).map_or(false, |w| ["color","bg","background","border"].contains(&w)) || (out.len() == 5 && out[0] == "set" && ["color","bg","background"].contains(&out[1].as_str()) && out[4] == "to");
+            if color_expected && tail.len()==7 && tail[1..].bytes().all(|b| b.is_ascii_hexdigit()) && next.map_or(true, |ch| ch.is_whitespace() || ch == ',') {
+                for _ in 0..7 { chars.next(); }
+                out.push(tail); continue;
+            }
+            break;
+        }
         if c == '"' {
             chars.next();
             let mut value = String::new();
@@ -113,10 +122,47 @@ fn shortcut(value: &str, require_modifier: bool) -> Result<(u32,u8),String> {
     if require_modifier && modifiers == 0 { return Err("un raccourci doit avoir au moins un modificateur".into()); }
     Ok((key.ok_or("touche manquante")?,modifiers))
 }
+#[derive(Clone, Debug)]
+struct Style { color: u32, bg: u32, border: u32, border_width: u32, padding: u32, font: String, size: u32, bold: bool, italic: bool }
+fn color(line: &Line, word: &str) -> Result<u32,String> {
+    let rgb = match word.to_ascii_lowercase().as_str() {
+        "red" => 0xff0000, "green" => 0x008000, "blue" => 0x0000ff, "white" => 0xffffff,
+        "black" => 0, "gold" => 0xffd700, "gray" | "grey" => 0x808080,
+        s if s.starts_with('#') && s.len()==7 => u32::from_str_radix(&s[1..],16).map_err(|_|err(line,"couleur invalide"))?,
+        _ => return Err(err(line,"couleur attendue : #RRGGBB ou nom reconnu")),
+    };
+    Ok(((rgb & 0xff) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 0xff))
+}
+fn parse_style(line: &Line, words: &[String], dark: bool) -> Result<Style,String> {
+    let mut style=Style { color: if dark {0xffffff} else {0}, bg: if dark {0x282828} else {0xffffff}, border:0, border_width:0, padding:0, font:"Segoe UI".into(), size:16, bold:false, italic:false };
+    let mut seen=HashSet::new(); let mut i=0;
+    while i < words.len() {
+        let key=words[i].as_str(); let canonical=if key=="background" {"bg"} else {key};
+        if !seen.insert(canonical.to_string()) { return Err(err(line,"propriété de style répétée")); }
+        match canonical {
+            "bold" => { style.bold=true; i+=1; }, "italic" => { style.italic=true; i+=1; },
+            "color" | "bg" | "border" => {
+                let value=words.get(i+1).ok_or_else(||err(line,"couleur manquante"))?;
+                let value=color(line,value)?;
+                match canonical { "color" => style.color=value, "bg" => style.bg=value, _ => { style.border=value; if !seen.contains("border_width") { style.border_width=1; } } }
+                i+=2;
+            }
+            "border_width" | "padding" | "size" => {
+                let value=number(line,words.get(i+1).ok_or_else(||err(line,"valeur de style manquante"))?)?;
+                match canonical { "border_width" => style.border_width=value, "padding" => style.padding=value, _ => { if value==0 || value>512 { return Err(err(line,"taille de police hors limites")); } style.size=value; } }
+                i+=2;
+            }
+            "font" => { style.font=literal(line,words.get(i+1).ok_or_else(||err(line,"police manquante"))?)?.to_owned(); if style.font.is_empty() { return Err(err(line,"police vide")); } i+=2; },
+            _ => return Err(err(line,"propriété de style inconnue")),
+        }
+    }
+    Ok(style)
+}
 #[derive(Debug)]
-enum Action { Beep(Vec<String>,Vec<String>), Move(String,u32,u32), Resize(String,u32,u32), SetText(String,String), Visible(String,bool), Enabled(String,bool), EditFile(bool,String,Option<String>), WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
+enum Action { StyleColor(String,bool,u32), ClearList(String), Beep(Vec<String>,Vec<String>), Move(String,u32,u32), Resize(String,u32,u32), SetText(String,String), Visible(String,bool), Enabled(String,bool), EditFile(bool,String,Option<String>), WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
 #[derive(Debug)]
 enum Control {
+    Panel(String,u32,u32,u32,u32),
     Variable(String,Vec<String>),
     Text(Option<String>,String,u32,u32), Input(String,String,u32,u32,u32), Textarea(String,u32,u32,u32,u32),
     Button(Option<String>,String,u32,u32,Vec<Action>), Checkbox(String,String,u32,u32,bool),
@@ -124,7 +170,7 @@ enum Control {
     Shortcut(u32,u8,Vec<Action>), Start(Vec<Action>), Timer(u32,bool,Vec<Action>), Close(Vec<Action>), Event(String,String,Vec<Action>),
 }
 #[derive(Debug)]
-struct Program { title: String, width: u32, height: u32, dark: bool, controls: Vec<Control>, variables: HashMap<String,Type> }
+struct Program { title: String, width: u32, height: u32, dark: bool, controls: Vec<Control>, variables: HashMap<String,Type>, styles: HashMap<String,Style> }
 fn actions(control: &Control) -> Option<&Vec<Action>> {
     match control { Control::Button(_,_,_,_,a) | Control::Shortcut(_,_,a) | Control::Start(a) | Control::Timer(_,_,a) | Control::Close(a) | Control::Event(_,_,a) => Some(a), _ => None }
 }
@@ -170,6 +216,8 @@ fn parse_action_block(lines: &[Line], index: &mut usize, indent: usize) -> Resul
                 Action::Beep(w[1..comma].to_vec(),w[comma+1..].to_vec())
             }
             "popup" if w.len()==3 => Action::Popup(literal(line,&w[1])?.into(),literal(line,&w[2])?.into()),
+            "clear" if w.len()==3 && w[1]=="list" => Action::ClearList(w[2].clone()),
+            "set" if w.len()==6 && ["color","bg","background"].contains(&w[1].as_str()) && w[2]=="of" && w[4]=="to" => Action::StyleColor(w[3].clone(),w[1]=="color",color(line,&w[5])?),
             "clear" if w.len()==3 && w[1]=="input" => Action::Clear(w[2].clone()),
             "set" if w.len()==6 && w[1]=="text" && w[2]=="of" && w[4]=="to" => Action::SetText(w[3].clone(),literal(line,&w[5])?.into()),
             "move" if w.len()==6 && w[2]=="to" && w[4]=="," => Action::Move(w[1].clone(),number(line,&w[3])?,number(line,&w[5])?),
@@ -204,7 +252,7 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
     let (x,y) = w[3].split_once('x').ok_or_else(|| err(first, "taille attendue sous la forme 400x200"))?;
     let (width,height) = (number(first,x)?,number(first,y)?);
     if width == 0 || height == 0 { return Err(err(first, "taille de fenêtre nulle")); }
-    let mut program = Program { title, width, height, dark: w[4] == "dark", controls: Vec::new(), variables: HashMap::new() };
+    let mut program = Program { title, width, height, dark: w[4] == "dark", controls: Vec::new(), variables: HashMap::new(), styles: HashMap::new() };
     let mut inputs = HashSet::new();
     let mut names = HashSet::new();
     let mut checkboxes = HashSet::new();
@@ -230,10 +278,19 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
                     Control::Variable(w[1].clone(),w[3..].to_vec())
                 }
                 "text" | "label" if w.len() == 6 && w[2] == "at" && w[4] == "," => Control::Text(None,literal(line,&w[1])?.into(),number(line,&w[3])?,number(line,&w[5])?),
-                "text" | "label" if w.len()==7 && w[3]=="at" && w[5]=="," => {
+                "text" | "label" if w.len()>=7 && w[3]=="at" && w[5]=="," => {
                     control_ident(line,&w[1])?;
                     if !names.insert(w[1].clone()) { return Err(err(line,"nom déjà déclaré")); }
+                    if w.len()>7 { program.styles.insert(w[1].clone(),parse_style(line,&w[7..],program.dark)?); }
                     Control::Text(Some(w[1].clone()),literal(line,&w[2])?.into(),number(line,&w[4])?,number(line,&w[6])?)
+                }
+                "panel" if w.len()>=8 && w[2]=="at" && w[4]=="," && w[6]=="size" => {
+                    control_ident(line,&w[1])?; if !names.insert(w[1].clone()) { return Err(err(line,"nom déjà déclaré")); }
+                    let (width,height)=w[7].split_once('x').ok_or_else(||err(line,"taille de panneau invalide"))?;
+                    let (width,height)=(number(line,width)?,number(line,height)?);
+                    if width==0 || height==0 { return Err(err(line,"taille de panneau nulle")); }
+                    program.styles.insert(w[1].clone(),parse_style(line,&w[8..],program.dark)?);
+                    Control::Panel(w[1].clone(),number(line,&w[3])?,number(line,&w[5])?,width,height)
                 }
                 "input" if w.len() == 9 && w[3] == "at" && w[5] == "," && w[7] == "width" => {
                     control_ident(line,&w[1])?;
@@ -249,9 +306,10 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
                     Control::Textarea(w[1].clone(),number(line,&w[3])?,number(line,&w[5])?,number(line,width)?,number(line,height)?)
                 }
                 "button" if w.len() == 6 && w[2] == "at" && w[4] == "," => Control::Button(None,literal(line,&w[1])?.into(),number(line,&w[3])?,number(line,&w[5])?,Vec::new()),
-                "button" if w.len()==7 && w[3]=="at" && w[5]=="," => {
+                "button" if w.len()>=7 && w[3]=="at" && w[5]=="," => {
                     control_ident(line,&w[1])?;
                     if !names.insert(w[1].clone()) { return Err(err(line,"nom déjà déclaré")); }
+                    if w.len()>7 { program.styles.insert(w[1].clone(),parse_style(line,&w[7..],program.dark)?); }
                     Control::Button(Some(w[1].clone()),literal(line,&w[2])?.into(),number(line,&w[4])?,number(line,&w[6])?,Vec::new())
                 }
                 "checkbox" if (w.len() == 7 || w.len() == 8 && w[7] == "checked") && w[3] == "at" && w[5] == "," => {
@@ -315,7 +373,7 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
     for control in &program.controls {
         match control {
             Control::Text(Some(name),_,_,_) | Control::Button(Some(name),_,_,_,_) => { ui_names.insert(name.clone()); text_targets.insert(name.clone()); },
-            Control::Input(name,_,_,_,_) | Control::Textarea(name,_,_,_,_) | Control::Checkbox(name,_,_,_,_) | Control::Dropdown(name,_,_,_,_) | Control::List(name,_,_,_,_) => { ui_names.insert(name.clone()); },
+            Control::Panel(name,_,_,_,_) | Control::Input(name,_,_,_,_) | Control::Textarea(name,_,_,_,_) | Control::Checkbox(name,_,_,_,_) | Control::Dropdown(name,_,_,_,_) | Control::List(name,_,_,_,_) => { ui_names.insert(name.clone()); },
             Control::Status(_) => { ui_names.insert("status".into()); text_targets.insert("status".into()); },
             _ => ()
         }
@@ -328,30 +386,32 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
             if !event_names.insert((kind.clone(),name.clone())) { return Err(format!("événement {kind} déjà déclaré pour {name}")); }
         }
         if let Some(list) = actions(control) {
-            validate_actions(list,&program.variables,&inputs,&checkboxes,&dropdowns,&lists,&ui_names,&text_targets,matches!(control,Control::Close(_)))?;
+            validate_actions(list,&program.variables,&inputs,&checkboxes,&dropdowns,&lists,&ui_names,&text_targets,&program.styles,matches!(control,Control::Close(_)))?;
         }
     }
     Ok(program)
 }
-fn validate_actions(list: &[Action], variables: &HashMap<String,Type>, inputs: &HashSet<String>, checkboxes: &HashSet<String>, dropdowns: &HashSet<String>, lists: &HashSet<String>, ui_names: &HashSet<String>, text_targets: &HashSet<String>, in_close: bool) -> Result<(),String> {
+fn validate_actions(list: &[Action], variables: &HashMap<String,Type>, inputs: &HashSet<String>, checkboxes: &HashSet<String>, dropdowns: &HashSet<String>, lists: &HashSet<String>, ui_names: &HashSet<String>, text_targets: &HashSet<String>, styles: &HashMap<String,Style>, in_close: bool) -> Result<(),String> {
     for action in list { match action {
+        Action::StyleColor(name,_,_) => if !styles.contains_key(name) { return Err(format!("contrôle sans style ou inconnu : {name}")); },
+        Action::ClearList(name) => if !lists.contains(name) { return Err(format!("liste inconnue : {name}")); },
         Action::Beep(freq,duration) => { if expressions::parse(freq,variables)?.kind != Type::Nombre || expressions::parse(duration,variables)?.kind != Type::Nombre { return Err("beep attend une fréquence et une durée numériques".into()); } },
         Action::EditFile(_,name,_) => if !inputs.contains(name) { return Err(format!("champ inconnu : {name}")); },
         Action::WriteFile(_,_,content) => { if expressions::parse(content,variables)?.kind != Type::Texte { return Err("le contenu du fichier doit être un texte".into()); } },
         Action::If(branches,otherwise) => {
             for (condition,body) in branches {
                 if expressions::parse(condition,variables)?.kind != Type::Booleen { return Err("condition if non booléenne".into()); }
-                validate_actions(body,variables,inputs,checkboxes,dropdowns,lists,ui_names,text_targets,in_close)?;
+                validate_actions(body,variables,inputs,checkboxes,dropdowns,lists,ui_names,text_targets,styles,in_close)?;
             }
-            validate_actions(otherwise,variables,inputs,checkboxes,dropdowns,lists,ui_names,text_targets,in_close)?;
+            validate_actions(otherwise,variables,inputs,checkboxes,dropdowns,lists,ui_names,text_targets,styles,in_close)?;
         }
         Action::While(condition,body) => {
             if expressions::parse(condition,variables)?.kind != Type::Booleen { return Err("condition while non booléenne".into()); }
-            validate_actions(body,variables,inputs,checkboxes,dropdowns,lists,ui_names,text_targets,in_close)?;
+            validate_actions(body,variables,inputs,checkboxes,dropdowns,lists,ui_names,text_targets,styles,in_close)?;
         }
         Action::Repeat(count,body) => {
             if expressions::parse(count,variables)?.kind != Type::Nombre { return Err("nombre de répétitions non numérique".into()); }
-            validate_actions(body,variables,inputs,checkboxes,dropdowns,lists,ui_names,text_targets,in_close)?;
+            validate_actions(body,variables,inputs,checkboxes,dropdowns,lists,ui_names,text_targets,styles,in_close)?;
         }
             Action::Assign(name,words) => {
                 let expected = variables.get(name).ok_or_else(|| format!("variable inconnue : {name}"))?;
@@ -447,8 +507,12 @@ fn emit_actions(c: &mut String, list: &[Action], inputs: &HashSet<String>, varia
             c.push_str("{ char text[4096] = {0}, value[2048];\n");
             interpolation_append(c,"text",msg,inputs,variables)?;
             let target=if name == "status" { "status_window".to_string() } else { format!("field_{name}") };
-            c.push_str(&format!("SetWindowTextA({target}, text); }}\n"));
+            c.push_str(&format!("SetWindowTextA({target}, text); InvalidateRect({target}, NULL, TRUE); }}\n"));
         }
+        Action::StyleColor(name,foreground,value) => {
+            c.push_str(&format!("style_{name}.{} = {value}; InvalidateRect(field_{name}, NULL, TRUE);\n", if *foreground { "color" } else { "bg" }));
+        }
+        Action::ClearList(name) => c.push_str(&format!("SendMessageA(field_{name}, LB_RESETCONTENT, 0, 0);\n")),
         Action::Move(name,x,y) => {
             let target=if name == "status" { "status_window".to_string() } else { format!("field_{name}") };
             c.push_str(&format!("SetWindowPos({target}, NULL, {x}, {y}, 0, 0, SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);\n"));
@@ -492,9 +556,36 @@ fn generate(p: &Program) -> Result<String, String> {
     }
     if p.dark { c.push_str("static HBRUSH dark_brush;\n"); }
     let mut handles: Vec<&str> = p.controls.iter().filter_map(|control| match control {
-        Control::Text(Some(n),_,_,_) | Control::Button(Some(n),_,_,_,_) | Control::Input(n,_,_,_,_) | Control::Textarea(n,_,_,_,_) | Control::Checkbox(n,_,_,_,_) | Control::Dropdown(n,_,_,_,_) | Control::List(n,_,_,_,_) => Some(n.as_str()), _ => None
+        Control::Panel(n,_,_,_,_) | Control::Text(Some(n),_,_,_) | Control::Button(Some(n),_,_,_,_) | Control::Input(n,_,_,_,_) | Control::Textarea(n,_,_,_,_) | Control::Checkbox(n,_,_,_,_) | Control::Dropdown(n,_,_,_,_) | Control::List(n,_,_,_,_) => Some(n.as_str()), _ => None
     }).collect(); handles.sort();
     for n in handles { c.push_str(&format!("static HWND field_{};\n",n)); }
+    let mut styles: Vec<_> = p.styles.iter().collect(); styles.sort_by_key(|(name,_)| *name);
+    if !styles.is_empty() {
+        c.push_str(r#"
+typedef struct { COLORREF color, bg, border; int border_width, padding; HFONT font; } VEXSTYLE;
+static void vex_draw_style(DRAWITEMSTRUCT *item, VEXSTYLE *style, int button) {
+    RECT rect = item->rcItem, frame, text;
+    HBRUSH brush = CreateSolidBrush(style->bg), edge = CreateSolidBrush(style->border);
+    int i, max_border = (rect.right-rect.left < rect.bottom-rect.top ? rect.right-rect.left : rect.bottom-rect.top)/2;
+    char label[4096]; HGDIOBJ old_font = NULL;
+    if (brush) { FillRect(item->hDC, &rect, brush); DeleteObject(brush); }
+    frame = rect;
+    for (i=0; edge && i<style->border_width && i<max_border; ++i) { FrameRect(item->hDC, &frame, edge); InflateRect(&frame, -1, -1); }
+    if (edge) DeleteObject(edge);
+    text=frame; InflateRect(&text, -style->padding, -style->padding);
+    if (text.right > text.left && text.bottom > text.top) {
+        GetWindowTextA(item->hwndItem, label, sizeof(label));
+        SetBkMode(item->hDC, TRANSPARENT);
+        SetTextColor(item->hDC, IsWindowEnabled(item->hwndItem) ? style->color : GetSysColor(COLOR_GRAYTEXT));
+        if (style->font) old_font = SelectObject(item->hDC, style->font);
+        DrawTextA(item->hDC, label, -1, &text, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | (button ? DT_CENTER : DT_LEFT));
+        if (old_font) SelectObject(item->hDC, old_font);
+    }
+    if (button && (item->itemState & ODS_FOCUS)) { frame=rect; InflateRect(&frame, -3, -3); DrawFocusRect(item->hDC, &frame); }
+}
+"#);
+        for (name,style) in &styles { c.push_str(&format!("static VEXSTYLE style_{name} = {{{}, {}, {}, {}, {}, NULL}};\n",style.color,style.bg,style.border,style.border_width,style.padding)); }
+    }
     let mut used_add = false; let mut used_remove = false; let mut used_save = false; let mut used_load = false; let mut used_write = false; let mut used_edit = false;
     fn find_used(list: &[Action], add: &mut bool, remove: &mut bool, save: &mut bool, load: &mut bool, write: &mut bool, edit: &mut bool) {
         for action in list { match action {
@@ -662,6 +753,17 @@ static void vex_load_list(HWND list, const char *path) {
         c.push_str("return 0;\n");
     }
     c.push_str("} break;\n");
+    if !styles.is_empty() {
+        c.push_str("case WM_DRAWITEM: if (l) { DRAWITEMSTRUCT *item = (DRAWITEMSTRUCT*)l; switch (item->CtlID) {\n");
+        for (index,control) in p.controls.iter().enumerate() {
+            let (name,button) = match control {
+                Control::Text(Some(name),_,_,_) | Control::Panel(name,_,_,_,_) => (name,false),
+                Control::Button(Some(name),_,_,_,_) => (name,true), _ => continue,
+            };
+            if p.styles.contains_key(name) { c.push_str(&format!("case {}: vex_draw_style(item, &style_{name}, {}); return TRUE;\n",index+100,if button {1} else {0})); }
+        }
+        c.push_str("} } break;\n");
+    }
     if has_status { c.push_str("case WM_SIZE: if (status_window) MoveWindow(status_window, 0, HIWORD(l) > 24 ? HIWORD(l)-24 : 0, LOWORD(l), 24, TRUE); return 0;\n"); }
     if p.dark { c.push_str("case WM_CTLCOLORSTATIC: SetTextColor((HDC)w, RGB(240,240,240)); SetBkColor((HDC)w, RGB(40,40,40)); return (LRESULT)dark_brush;\n"); }
     c.push_str("case WM_TIMER: switch (w) {\n");
@@ -674,18 +776,26 @@ static void vex_load_list(HWND list, const char *path) {
     c.push_str("DestroyWindow(h); return 0;\n case WM_DESTROY: PostQuitMessage(0); return 0;\n } return DefWindowProcA(h,m,w,l); }\nint WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmd, int show) {\n WNDCLASSA wc = {0}; MSG msg; (void)prev; (void)cmd;\n wc.lpfnWndProc = proc; wc.hInstance = instance; wc.lpszClassName = \"VexWindow\"; wc.hCursor = LoadCursor(NULL, IDC_ARROW);\n");
     c.push_str(if p.dark { " dark_brush = CreateSolidBrush(RGB(40,40,40)); wc.hbrBackground = dark_brush;\n" } else { " wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);\n" });
     c.push_str(&format!(" if (!RegisterClassA(&wc)) return 1;\n main_window = CreateWindowExA(0, wc.lpszClassName, {}, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, {}, {}, NULL, NULL, instance, NULL);\n if (!main_window) return 1;\n",cstr(&p.title),p.width,p.height));
+    for (name,style) in &styles {
+        c.push_str(&format!(" {{ static const WCHAR font_name[] = {{{}}}; style_{name}.font = CreateFontW(-{}, 0, 0, 0, {}, {}, 0, 0, DEFAULT_CHARSET, 0, 0, DEFAULT_QUALITY, 0, font_name); }}\n",wide(&style.font),style.size,if style.bold {700} else {400},if style.italic {1} else {0}));
+    }
     timer = 1;
     for (index,control) in p.controls.iter().enumerate() { let id = 100 + index; match control {
         Control::Variable(name, words) => emit_assignment(&mut c,name,words,&p.variables)?,
+        Control::Panel(name,x,y,width,height) => c.push_str(&format!(" field_{name} = CreateWindowExA(0, \"STATIC\", \"\", WS_CHILD|WS_VISIBLE|SS_OWNERDRAW, {x}, {y}, {width}, {height}, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n")),
         Control::Text(name,t,x,y) => {
             let assign=name.as_ref().map(|n|format!("field_{n} = ")).unwrap_or_default();
-            c.push_str(&format!(" {assign}CreateWindowExA(0, \"STATIC\", {}, WS_CHILD|WS_VISIBLE, {x}, {y}, 300, 24, main_window, NULL, instance, NULL);\n",cstr(t)));
+            let styled=name.as_ref().map(|n|p.styles.contains_key(n)).unwrap_or(false);
+            let extra=if styled {"|SS_OWNERDRAW"} else {""};
+            let menu=if styled {format!("(HMENU)(INT_PTR){id}")} else {"NULL".to_string()};
+            c.push_str(&format!(" {assign}CreateWindowExA(0, \"STATIC\", {}, WS_CHILD|WS_VISIBLE{extra}, {x}, {y}, 300, 24, main_window, {menu}, instance, NULL);\n",cstr(t)));
         }
         Control::Input(n,placeholder,x,y,width) => c.push_str(&format!(" field_{n} = CreateWindowExA(WS_EX_CLIENTEDGE, \"EDIT\", \"\", WS_CHILD|WS_VISIBLE|ES_AUTOHSCROLL, {x}, {y}, {width}, 25, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n {{ static const WCHAR hint[] = {{{}}}; SendMessageW(field_{n}, 0x1501, 0, (LPARAM)hint); }}\n",wide(placeholder))),
         Control::Textarea(n,x,y,width,height) => c.push_str(&format!(" field_{n} = CreateWindowExA(WS_EX_CLIENTEDGE, \"EDIT\", \"\", WS_CHILD|WS_VISIBLE|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN, {x}, {y}, {width}, {height}, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n SendMessageA(field_{n}, EM_SETLIMITTEXT, 1048576, 0);\n")),
         Control::Button(name,t,x,y,_) => {
             let assign=name.as_ref().map(|n|format!("field_{n} = ")).unwrap_or_default();
-            c.push_str(&format!(" {assign}CreateWindowExA(0, \"BUTTON\", {}, WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON, {x}, {y}, 110, 28, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n",cstr(t)));
+            let kind=if name.as_ref().map(|n|p.styles.contains_key(n)).unwrap_or(false) {"BS_OWNERDRAW"} else {"BS_PUSHBUTTON"};
+            c.push_str(&format!(" {assign}CreateWindowExA(0, \"BUTTON\", {}, WS_CHILD|WS_VISIBLE|{kind}, {x}, {y}, 110, 28, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n",cstr(t)));
         }
         Control::Checkbox(n,t,x,y,checked) => { c.push_str(&format!(" {{ HWND box = field_{n} = CreateWindowExA(0, \"BUTTON\", {}, WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX, {x}, {y}, 190, 24, main_window, NULL, instance, NULL);",cstr(t))); if *checked { c.push_str(" SendMessageA(box, BM_SETCHECK, BST_CHECKED, 0);"); } c.push_str(" }\n"); }
         Control::Dropdown(n,items,x,y,width) => { c.push_str(&format!(" {{ HWND combo = field_{n} = CreateWindowExA(0, \"COMBOBOX\", \"\", WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST|WS_VSCROLL, {x}, {y}, {width}, 200, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n")); for item in items { c.push_str(&format!(" SendMessageA(combo, CB_ADDSTRING, 0, (LPARAM){});\n",cstr(item))); } c.push_str(" SendMessageA(combo, CB_SETCURSEL, 0, 0); }\n"); }
@@ -706,6 +816,7 @@ static void vex_load_list(HWND list, const char *path) {
         c.push_str(" }\n");
     }
     c.push_str(" TranslateMessage(&msg); DispatchMessageA(&msg); }\n");
+    for (name,_) in &styles { c.push_str(&format!(" if (style_{name}.font) DeleteObject(style_{name}.font);\n")); }
     if p.dark { c.push_str(" DeleteObject(dark_brush);\n"); }
     c.push_str(" return 0;\n}\n");
     Ok(c)
@@ -928,6 +1039,22 @@ mod tests {
         assert!(code.contains(" > 0 &&"));
         assert!(parse(&[lines[0].clone(),line(4,"on start"),line(8,"if collides(1, 2)"),line(12,"close")]).is_err());
         assert!(parse(&[lines[0].clone(),line(4,"on start"),line(8,"beep true, 100")]).is_err());
+    }
+    #[test] fn styles_et_panneaux() {
+        let mut lines=Vec::new();
+        read_lines(Path::new("examples/carte_stylisee.vx"),&mut Vec::new(),&mut HashSet::new(),&mut lines).unwrap();
+        let p=parse(&lines).unwrap();
+        assert_eq!(p.styles["titre"].color, 0x00d7ff); assert_eq!(p.styles["titre"].bg, 0x302010);
+        assert_eq!(p.styles["titre"].size, 20); assert!(p.styles["titre"].bold); assert!(p.styles["titre"].italic);
+        let code=generate(&p).unwrap();
+        for pattern in ["case WM_DRAWITEM", "vex_draw_style(item", "SS_OWNERDRAW", "BS_OWNERDRAW", "style_titre.color = 255", "style_carte.bg = 2105376", "LB_RESETCONTENT", "CreateFontW"] { assert!(code.contains(pattern),"{pattern}"); }
+        let root=line(0,"window \"X\" size 400x200 light");
+        assert!(parse(&[root.clone(),line(4,"text t \"x\" at 0, 0 color #ffZZ00")]).is_err());
+        assert!(parse(&[root.clone(),line(4,"panel p at 0, 0 size 0x30")]).is_err());
+        assert!(parse(&[root.clone(),line(4,"text t \"x\" at 0, 0"),line(4,"on start"),line(8,"set color of t to red")]).is_err());
+        assert_eq!(tokens("close #abcdef").unwrap(),vec!["close"]);
+        assert_eq!(tokens("#abcdef").unwrap(),Vec::<String>::new());
+        assert!(parse(&[root,line(4,"on start"),line(8,"clear list absent")]).is_err());
     }
     #[test] fn echappement_c() { assert_eq!(cstr("é\""), "\"\\303\\251\\\"\""); }
 }

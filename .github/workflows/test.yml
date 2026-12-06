@@ -21,7 +21,7 @@ jobs:
       - name: Compiler les applications exemples
         shell: pwsh
         run: |
-          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx', 'examples/texte_dynamique.vx', 'examples/raccourcis.vx')) {
+          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx', 'examples/texte_dynamique.vx', 'examples/raccourcis.vx', 'examples/carte_stylisee.vx')) {
             & .\target\release\vex.exe build $source
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             if (-not (Test-Path ([IO.Path]::ChangeExtension($source, '.exe')))) { throw "Exécutable absent : $source" }
@@ -35,6 +35,11 @@ jobs:
         shell: pwsh
         run: |
           try { .\tests\raccourcis_windows.ps1 -Executable .\examples\raccourcis.exe }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+      - name: Vérifier le rendu des styles
+        shell: pwsh
+        run: |
+          try { .\tests\styles_windows.ps1 -Executable .\examples\carte_stylisee.exe }
           catch { Write-Output "::error::$($_.Exception.Message)"; throw }
       - name: Démarrer le gestionnaire de tâches
         shell: pwsh
@@ -102,4 +107,10 @@ jobs:
         shell: pwsh
         run: |
           try { .\tests\install_bundle.ps1 }
+          catch { Write-Output "::error::$($_.Exception.Message)"; throw }
+
+      - name: Vérifier l’archive complète avec TinyCC
+        shell: pwsh
+        run: |
+          try { .\tests\archive_reelle.ps1 }
           catch { Write-Output "::error::$($_.Exception.Message)"; throw }
