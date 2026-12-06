@@ -58,6 +58,18 @@ Set-Location Vex
 
 La branche `arena/9d14dd28-vex` contient les changements de Vex Studio tant qu'ils ne sont pas fusionnés dans `main`. La commande d'installation compile `vex.exe` et `vex_studio.exe`, les copie dans `%LOCALAPPDATA%\Vex\bin` et crée des raccourcis avec l'icône Vex Studio sur le Bureau et dans le menu Démarrer. Si aucun compilateur C n'est trouvé, elle tente d'installer TCC. Le lancement direct après compilation est aussi possible : `.\target\release\vex_studio.exe`.
 
+### Mettre à jour depuis PowerShell
+
+Fermez Vex Studio, ouvrez PowerShell à la racine du dépôt cloné, puis exécutez cette commande :
+
+```powershell
+git pull --ff-only; if ($LASTEXITCODE -eq 0) { .\install.ps1 -Local }
+```
+
+Elle récupère uniquement les changements de la branche suivie par votre clone, sans forcer la fusion, puis reconstruit les exécutables et recrée les raccourcis. Git et Rust avec Cargo sont requis. Si Git refuse la mise à jour à cause de modifications locales ou d'un historique divergent, conservez votre travail et examinez le message ; la commande ne force pas l'écrasement. Un dossier extrait d'un ZIP n'est pas un clone Git : il faut télécharger à nouveau les sources ou effectuer un clone.
+
+Les nouveautés de Vex Studio se trouvent d'abord sur `arena/9d14dd28-vex` et ne seront disponibles depuis `main` qu'après leur fusion. Vérifiez votre branche avec `git branch --show-current`.
+
 ### Installer depuis une release accessible
 
 Une fois le script et les deux exécutables publiés dans une release accessible au public, la commande suivante installe les deux programmes sans Rust :
@@ -76,7 +88,7 @@ L'installation distante exige une release contenant `vex.exe`, `vex_studio.exe` 
 
 ## Vex Studio
 
-L'éditeur Windows natif propose Nouveau, Ouvrir, Sauvegarder, Vérifier, Compiler, Lancer, Dossier, Environnement et Installer TCC. Le panneau latéral insère des modèles par double-clic ; le guide rappelle les coordonnées `at X, Y` et les tailles. Tab insère quatre espaces. La barre inférieure indique ligne/colonne et présence des outils. Le journal affiche la sortie après la fin de l'opération. Les commandes vérifient ou sauvegardent le fichier avant de lancer Vex ; le processus s'exécute en arrière-plan, sans bloquer l'interface.
+L'éditeur Windows natif dispose d'un thème sombre, d'une bibliothèque de modèles, d'une zone de code et d'un panneau de sortie. Il propose Nouveau, Ouvrir, Sauvegarder, Vérifier, Compiler, Lancer, Dossier, Environnement et Installer TCC. Le panneau latéral insère des modèles par double-clic ; le guide rappelle les coordonnées `at X, Y` et les tailles. Tab insère quatre espaces. La barre inférieure indique ligne/colonne et présence des outils. Le journal affiche la sortie après la fin de l'opération. Les commandes vérifient ou sauvegardent le fichier avant de lancer Vex ; le processus s'exécute en arrière-plan, sans bloquer l'interface.
 
 L'environnement est contrôlé au démarrage et avec le bouton Environnement. Installer TCC demande confirmation et utilise le même script intégré que Vex. Si `vex.exe` manque, il faut lancer l'installateur : le bouton ne l'installe pas. La détection vérifie la présence des fichiers, pas leur bon fonctionnement. Une source est ouverte en UTF-8 ; l'enregistrement écrase directement le fichier choisi : conservez des copies de sauvegarde. L'éditeur ne fournit pas encore d'aperçu graphique, de numéros de lignes dans la marge, de liens cliquables dans les erreurs ni de pastilles colorées. Les fonctions `task` ne sont pas encore prises en charge par le langage et aucun modèle trompeur n'est proposé.
 

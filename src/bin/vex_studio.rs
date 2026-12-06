@@ -54,6 +54,12 @@ mod windows {
     const WM_GETDLGCODE: u32 = 0x0087;
     const WM_CHAR: u32 = 0x0102;
     const WM_KEYUP: u32 = 0x0101;
+    const WM_DRAWITEM: u32 = 0x002b;
+    const WM_CTLCOLORSTATIC: u32 = 0x0138;
+    const WM_CTLCOLOREDIT: u32 = 0x0133;
+    const WM_CTLCOLORLISTBOX: u32 = 0x0134;
+    const WM_GETMINMAXINFO: u32 = 0x0024;
+    const BS_OWNERDRAW: u32 = 0x000b;
     const EM_REPLACESEL: u32 = 0x00c2;
     const EM_SETMODIFY: u32 = 0x00b9;
     const EM_GETMODIFY: u32 = 0x00b8;
@@ -101,6 +107,10 @@ mod windows {
     #[repr(C)]
     struct Rect { left: i32, top: i32, right: i32, bottom: i32 }
     #[repr(C)]
+    struct MinMaxInfo { reserved: Point, max_size: Point, max_position: Point, min_track: Point, max_track: Point }
+    #[repr(C)]
+    struct DrawItem { control_type: u32, control_id: u32, item_id: u32, action: u32, state: u32, hwnd: Handle, dc: Handle, rect: Rect, data: usize }
+    #[repr(C)]
     struct WindowClass { style: u32, proc: Option<unsafe extern "system" fn(Handle,u32,Wparam,Lparam)->Resultat>, extra_class: i32, extra_window: i32, instance: Handle, icon: Handle, cursor: Handle, brush: Handle, menu: *const u16, name: *const u16 }
     #[repr(C)]
     struct OpenFile { size: u32, owner: Handle, instance: Handle, filter: *const u16, custom_filter: *mut u16, max_custom_filter: u32, filter_index: u32, file: *mut u16, max_file: u32, file_title: *mut u16, max_file_title: u32, initial_dir: *const u16, title: *const u16, flags: u32, file_offset: u16, file_extension: u16, default_ext: *const u16, custom_data: isize, hook: usize, template: *const u16, reserved: *mut std::ffi::c_void, reserved2: u32, flags_ex: u32 }
@@ -129,15 +139,36 @@ mod windows {
         fn MessageBoxW(hwnd: Handle, text: *const u16, title: *const u16, kind: u32) -> i32;
         fn SetTimer(hwnd: Handle, id: usize, ms: u32, callback: usize) -> usize;
         fn SetFocus(hwnd: Handle) -> Handle;
+        fn DrawTextW(dc: Handle, text: *const u16, length: i32, rect: *mut Rect, format: u32) -> i32;
+        fn DrawFocusRect(dc: Handle, rect: *const Rect) -> i32;
     }
     #[link(name="kernel32")]
     extern "system" { fn GetModuleHandleW(name: *const u16) -> Handle; }
     #[link(name="gdi32")]
-    extern "system" { fn GetStockObject(id: i32) -> Handle; }
+    extern "system" {
+        fn GetStockObject(id: i32) -> Handle;
+        fn CreateSolidBrush(color: u32) -> Handle;
+        fn CreatePen(style: i32, width: i32, color: u32) -> Handle;
+        fn CreateFontW(height: i32, width: i32, escapement: i32, orientation: i32, weight: i32, italic: u32, underline: u32, strikeout: u32, charset: u32, out_precision: u32, clip_precision: u32, quality: u32, pitch: u32, family: *const u16) -> Handle;
+        fn DeleteObject(object: Handle) -> i32;
+        fn SelectObject(dc: Handle, object: Handle) -> Handle;
+        fn SetTextColor(dc: Handle, color: u32) -> u32;
+        fn SetBkColor(dc: Handle, color: u32) -> u32;
+        fn SetBkMode(dc: Handle, mode: i32) -> i32;
+        fn RoundRect(dc: Handle, left: i32, top: i32, right: i32, bottom: i32, width: i32, height: i32) -> i32;
+    }
     #[link(name="comdlg32")]
     extern "system" { fn GetOpenFileNameW(data: *mut OpenFile) -> i32; fn GetSaveFileNameW(data: *mut OpenFile) -> i32; fn CommDlgExtendedError() -> u32; }
 
-    struct State { hwnd: Handle, edit: Handle, list: Handle, log: Handle, status: Handle, guide: Handle, buttons: Vec<Handle>, old_edit_proc: isize, path: Option<PathBuf>, busy: bool, sender: Sender<String>, receiver: Receiver<String> }
+    const fn rgb(r: u8, g: u8, b: u8) -> u32 { r as u32 | ((g as u32) << 8) | ((b as u32) << 16) }
+    const BACKGROUND: u32 = rgb(12, 18, 32);
+    const PANEL: u32 = rgb(22, 31, 48);
+    const EDIT_BACKGROUND: u32 = rgb(16, 24, 39);
+    const TEXT: u32 = rgb(225, 234, 247);
+    const MUTED: u32 = rgb(153, 171, 194);
+    const ACCENT: u32 = rgb(72, 195, 215);
+    struct Theme { background: Handle, panel: Handle, editor: Handle, font_ui: Handle }
+    struct State { hwnd: Handle, edit: Handle, list: Handle, log: Handle, status: Handle, guide: Handle, title: Handle, subtitle: Handle, library_label: Handle, editor_label: Handle, log_label: Handle, buttons: Vec<Handle>, theme: Theme, old_edit_proc: isize, path: Option<PathBuf>, busy: bool, sender: Sender<String>, receiver: Receiver<String> }
     thread_local! { static STATE: RefCell<Option<State>> = const { RefCell::new(None) }; }
     fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() }
     unsafe fn set_text(hwnd: Handle, text: &str) { SetWindowTextW(hwnd, wide(text).as_ptr()); }
@@ -161,12 +192,14 @@ mod windows {
         env::var_os("PATH").map(|p| env::split_paths(&p).any(|dir| ["tcc.exe","zig.exe","gcc.exe","cl.exe"].iter().any(|name| dir.join(name).is_file()))).unwrap_or(false)
     }
     unsafe fn refresh() {
-        if let Some((status,edit,busy)) = state(|s| (s.status,s.edit,s.busy)) {
+        if let Some((status,edit,busy,editor_label,path)) = state(|s| (s.status,s.edit,s.busy,s.editor_label,s.path.clone())) {
             let mut start = 0u32; let mut end = 0u32;
             SendMessageW(edit, EM_GETSEL, &mut start as *mut u32 as usize, &mut end as *mut u32 as isize);
             let line = SendMessageW(edit, EM_LINEFROMCHAR, start as usize, 0).max(0);
             let offset = SendMessageW(edit, EM_LINEINDEX, line as usize, 0).max(0);
             let vex = compiler_path().is_some(); let cc = c_compiler();
+            let filename = path.as_ref().and_then(|p| p.file_name()).map(|n|n.to_string_lossy().into_owned()).unwrap_or_else(|| "Sans titre".into());
+            set_text(editor_label, &format!("ÉDITEUR   ·   {filename}"));
             set_text(status, &format!("{}  |  {}  |  Ligne {}, colonne {}{}", if vex {"Vex : présent"} else {"Vex : absent"}, if cc {"C : présent"} else {"C : absent"}, line + 1, start as isize - offset + 1, if busy {"  |  Opération en cours"} else {""}));
         }
     }
@@ -250,14 +283,44 @@ mod windows {
         });
     }
     unsafe fn layout(hwnd: Handle) {
-        let Some((edit,list,log,status,guide,buttons)) = state(|s| (s.edit,s.list,s.log,s.status,s.guide,s.buttons.clone())) else { return; };
+        let Some((edit,list,log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons)) = state(|s| (s.edit,s.list,s.log,s.status,s.guide,s.title,s.subtitle,s.library_label,s.editor_label,s.log_label,s.buttons.clone())) else { return; };
         let mut rect = Rect {left:0,top:0,right:0,bottom:0}; GetClientRect(hwnd,&mut rect);
-        let w=rect.right.max(480); let h=rect.bottom.max(360); let side=200;
-        for (i,button) in buttons.iter().enumerate() { let row = i / 5; let col = i % 5; MoveWindow(*button, 8+(col as i32)*132, 8+(row as i32)*30, 126, 26, 1); }
-        MoveWindow(guide,8,72,side-12,46,1); MoveWindow(list,8,122,side-12,(h-152).max(80),1);
-        MoveWindow(edit,side,72,(w-side-8).max(100),(h-240).max(80),1);
-        MoveWindow(log,side,(h-160).max(160),(w-side-8).max(100),125,1);
-        MoveWindow(status,8,h-28,w-16,22,1);
+        let w=rect.right.max(760); let h=rect.bottom.max(600); let side=220;
+        MoveWindow(title,20,13,400,35,1);
+        MoveWindow(subtitle,22,49,w-44,22,1);
+        let width=((w-40-4*8)/5).min(172).max(100);
+        for (i,button) in buttons.iter().enumerate() { let row=i/5; let col=i%5; MoveWindow(*button,20+(col as i32)*(width+8),82+(row as i32)*36,width,30,1); }
+        let main_y=169; let main_x=20+side+16; let main_width=(w-main_x-20).max(100);
+        MoveWindow(library_label,20,main_y,side,20,1);
+        MoveWindow(guide,20,main_y+24,side,48,1);
+        MoveWindow(list,20,main_y+76,side,(h-main_y-114).max(80),1);
+        MoveWindow(editor_label,main_x,main_y,main_width,20,1);
+        let log_height=142; let status_y=h-30; let log_y=status_y-log_height-10;
+        MoveWindow(edit,main_x,main_y+26,main_width,(log_y-main_y-53).max(80),1);
+        MoveWindow(log_label,main_x,log_y-22,main_width,18,1);
+        MoveWindow(log,main_x,log_y,main_width,log_height,1);
+        MoveWindow(status,20,status_y,w-40,22,1);
+    }
+    unsafe fn draw_button(item: &mut DrawItem) {
+        let accent = item.control_id as usize == ID_BUILD || item.control_id as usize == ID_RUN;
+        let pressed = item.state & 1 != 0;
+        let fill = if accent { if pressed { rgb(36,115,146) } else { rgb(43,146,177) } } else if pressed { rgb(44,58,78) } else { rgb(33,45,65) };
+        let border = if accent { rgb(80,194,211) } else { rgb(58,74,97) };
+        let brush=CreateSolidBrush(fill); let pen=CreatePen(0,1,border);
+        let old_brush=SelectObject(item.dc,brush); let old_pen=SelectObject(item.dc,pen);
+        RoundRect(item.dc,item.rect.left,item.rect.top,item.rect.right,item.rect.bottom,8,8);
+        SelectObject(item.dc,old_brush); SelectObject(item.dc,old_pen);
+        DeleteObject(brush); DeleteObject(pen);
+        let font=state(|s|s.theme.font_ui).unwrap_or(0);
+        let old_font=if font != 0 { SelectObject(item.dc,font) } else { 0 };
+        SetTextColor(item.dc,if accent { rgb(255,255,255) } else { TEXT }); SetBkMode(item.dc,1);
+        let text=wide(&get_text(item.hwnd));
+        DrawTextW(item.dc,text.as_ptr(),-1,&mut item.rect,0x0001|0x0004|0x0020);
+        if item.state & 0x0010 != 0 {
+            let focus=Rect { left:item.rect.left+4, top:item.rect.top+4, right:item.rect.right-4, bottom:item.rect.bottom-4 };
+            DrawFocusRect(item.dc,&focus);
+        }
+        if old_font != 0 { SelectObject(item.dc,old_font); }
     }
     unsafe extern "system" fn edit_proc(hwnd: Handle,msg:u32,w:Wparam,l:Lparam)->Resultat {
         let old=state(|s|s.old_edit_proc).unwrap_or(0);
@@ -269,6 +332,20 @@ mod windows {
     }
     unsafe extern "system" fn proc(hwnd: Handle,msg:u32,w:Wparam,l:Lparam)->Resultat {
         match msg {
+            WM_GETMINMAXINFO => { if l != 0 { let info=&mut *(l as *mut MinMaxInfo); info.min_track.x=800; info.min_track.y=640; } return 0; }
+            WM_DRAWITEM => { if l != 0 { let item=&mut *(l as *mut DrawItem); if item.control_type == 4 { draw_button(item); return 1; } } }
+            WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
+                if let Some((edit,list,log,status,guide,title,subtitle,library_label,editor_label,log_label,bg,panel,editor)) = state(|s| (s.edit,s.list,s.log,s.status,s.guide,s.title,s.subtitle,s.library_label,s.editor_label,s.log_label,s.theme.background,s.theme.panel,s.theme.editor)) {
+                    let target=l as Handle; let dc=w as Handle;
+                    let (color,back,brush) = if target == edit || target == log { (TEXT,EDIT_BACKGROUND,editor) }
+                        else if target == list { (TEXT,PANEL,panel) }
+                        else if target == title { (TEXT,BACKGROUND,bg) }
+                        else if target == library_label || target == editor_label || target == log_label { (ACCENT,BACKGROUND,bg) }
+                        else if target == status || target == guide || target == subtitle { (MUTED,BACKGROUND,bg) }
+                        else { (TEXT,BACKGROUND,bg) };
+                    SetTextColor(dc,color); SetBkColor(dc,back); return brush;
+                }
+            }
             WM_SIZE => { layout(hwnd); return 0; }
             WM_COMMAND => {
                 let id=w & 0xffff; let notification=(w >> 16) & 0xffff;
@@ -299,22 +376,38 @@ mod windows {
     }
     pub fn run() { unsafe {
         let instance=GetModuleHandleW(ptr::null()); let class=wide("VexStudioWindow");
-        let wc=WindowClass {style:3,proc:Some(proc),extra_class:0,extra_window:0,instance,icon:LoadIconW(instance,1usize as *const u16),cursor:LoadCursorW(0,32512usize as *const u16),brush:6,menu:ptr::null(),name:class.as_ptr()};
+        let background=CreateSolidBrush(BACKGROUND); let panel=CreateSolidBrush(PANEL); let editor=CreateSolidBrush(EDIT_BACKGROUND);
+        let font_ui=CreateFontW(-16,0,0,0,500,0,0,0,1,0,0,5,0,wide("Segoe UI").as_ptr());
+        let font_code=CreateFontW(-17,0,0,0,400,0,0,0,1,0,0,5,0,wide("Consolas").as_ptr());
+        let font_title=CreateFontW(-28,0,0,0,700,0,0,0,1,0,0,5,0,wide("Segoe UI").as_ptr());
+        let font_section=CreateFontW(-13,0,0,0,700,0,0,0,1,0,0,5,0,wide("Segoe UI").as_ptr());
+        let wc=WindowClass {style:3,proc:Some(proc),extra_class:0,extra_window:0,instance,icon:LoadIconW(instance,1usize as *const u16),cursor:LoadCursorW(0,32512usize as *const u16),brush:background,menu:ptr::null(),name:class.as_ptr()};
         if RegisterClassW(&wc)==0 { return; }
-        let hwnd=CreateWindowExW(0,class.as_ptr(),wide("Vex Studio").as_ptr(),0x00cf0000,0x80000000u32 as i32,0x80000000u32 as i32,1000,700,0,0,instance,ptr::null_mut());
+        let hwnd=CreateWindowExW(0,class.as_ptr(),wide("Vex Studio").as_ptr(),0x00cf0000,0x80000000u32 as i32,0x80000000u32 as i32,1100,760,0,0,instance,ptr::null_mut());
         if hwnd==0 { return; }
-        let buttons=[(ID_NEW,"Nouveau"),(ID_OPEN,"Ouvrir"),(ID_SAVE,"Sauvegarder"),(ID_CHECK,"Vérifier"),(ID_BUILD,"Compiler"),(ID_RUN,"Lancer"),(ID_FOLDER,"Dossier"),(ID_ENV,"Environnement"),(ID_INSTALL,"Installer TCC")].iter().map(|(id,title)|control(instance,hwnd,"BUTTON",title,0,*id)).collect();
+        let buttons: Vec<Handle> = [(ID_NEW,"Nouveau"),(ID_OPEN,"Ouvrir"),(ID_SAVE,"Sauvegarder"),(ID_CHECK,"Vérifier"),(ID_BUILD,"Compiler"),(ID_RUN,"Lancer"),(ID_FOLDER,"Dossier"),(ID_ENV,"Environnement"),(ID_INSTALL,"Installer TCC")].iter().map(|(id,title)|control(instance,hwnd,"BUTTON",title,BS_OWNERDRAW,*id)).collect();
         let edit=control(instance,hwnd,"EDIT","",WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN,ID_EDIT);
         let list=control(instance,hwnd,"LISTBOX","",WS_BORDER|WS_VSCROLL|1,ID_SNIPPETS);
         let log=control(instance,hwnd,"EDIT","",WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_READONLY,102);
         let status=control(instance,hwnd,"STATIC","",0,103);
-        let guide=control(instance,hwnd,"STATIC","Double-clic : insérer\r\nat X, Y ; size largeurxhauteur",0,104);
+        let guide=control(instance,hwnd,"STATIC","Double-clic pour insérer\r\nat X, Y  ·  size largeurxhauteur",0,104);
+        let title=control(instance,hwnd,"STATIC","VEX STUDIO",0,105);
+        let subtitle=control(instance,hwnd,"STATIC","Votre espace pour créer des applications Windows natives",0,106);
+        let library_label=control(instance,hwnd,"STATIC","BIBLIOTHÈQUE",0,107);
+        let editor_label=control(instance,hwnd,"STATIC","ÉDITEUR",0,108);
+        let log_label=control(instance,hwnd,"STATIC","SORTIE",0,109);
+        for button in &buttons { SendMessageW(*button,WM_SETFONT,font_ui as usize,1); }
+        for control in [list,guide,status,subtitle] { SendMessageW(control,WM_SETFONT,font_ui as usize,1); }
+        for control in [edit,log] { SendMessageW(control,WM_SETFONT,font_code as usize,1); }
+        SendMessageW(title,WM_SETFONT,font_title as usize,1);
+        for control in [library_label,editor_label,log_label] { SendMessageW(control,WM_SETFONT,font_section as usize,1); }
         for (name,_) in SNIPPETS { SendMessageW(list,LB_ADDSTRING,0,wide(name).as_ptr() as isize); }
         let (sender,receiver)=mpsc::channel();
-        STATE.with(|s| *s.borrow_mut()=Some(State { hwnd,edit,list,log,status,guide,buttons,old_edit_proc:0,path:None,busy:false,sender,receiver }));
+        STATE.with(|s| *s.borrow_mut()=Some(State { hwnd,edit,list,log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons,theme:Theme { background,panel,editor,font_ui },old_edit_proc:0,path:None,busy:false,sender,receiver }));
         let old=SetWindowLongPtrW(edit,-4,edit_proc as *const () as isize); change(|s|s.old_edit_proc=old);
         layout(hwnd); refresh(); SetTimer(hwnd,1,150,0); ShowWindow(hwnd,1); UpdateWindow(hwnd);
         let mut msg:Message=std::mem::zeroed(); while GetMessageW(&mut msg,0,0,0)>0 { TranslateMessage(&msg); DispatchMessageW(&msg); }
+        for object in [background,panel,editor,font_ui,font_code,font_title,font_section] { if object != 0 { DeleteObject(object); } }
     } }
 }
 #[cfg(windows)]
