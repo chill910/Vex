@@ -63,6 +63,15 @@ impl Parser<'_> {
     fn primary(&mut self) -> Result<Expression, String> {
         let word = self.words.get(self.pos).ok_or("expression incomplète")?;
         self.pos += 1;
+        if word == "file_exists" {
+            if self.words.get(self.pos).map(String::as_str) != Some("(") { return Err("parenthèse ouvrante attendue après file_exists".into()); }
+            self.pos += 1;
+            let path = self.expression(0)?;
+            if path.kind != Type::Texte { return Err("file_exists attend un chemin texte".into()); }
+            if self.words.get(self.pos).map(String::as_str) != Some(")") { return Err("parenthèse fermante attendue après file_exists".into()); }
+            self.pos += 1;
+            return Ok(Expression { kind: Type::Booleen, c: format!("vex_file_exists({})",path.c) });
+        }
         if word == "collides" {
             if self.words.get(self.pos).map(String::as_str) != Some("(") { return Err("parenthèse ouvrante attendue après collides".into()); }
             self.pos += 1;

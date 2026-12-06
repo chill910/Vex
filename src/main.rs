@@ -159,7 +159,7 @@ fn parse_style(line: &Line, words: &[String], dark: bool) -> Result<Style,String
     Ok(style)
 }
 #[derive(Debug)]
-enum Action { StyleColor(String,bool,u32), ClearList(String), Beep(Vec<String>,Vec<String>), Move(String,u32,u32), Resize(String,u32,u32), SetText(String,String), Visible(String,bool), Enabled(String,bool), EditFile(bool,String,Option<String>), WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
+enum Action { AddList(String,String), RemoveList(String), StyleColor(String,bool,u32), ClearList(String), Beep(Vec<String>,Vec<String>), Move(String,u32,u32), Resize(String,u32,u32), SetText(String,String), Visible(String,bool), Enabled(String,bool), EditFile(bool,String,Option<String>), WriteFile(bool,String,Vec<String>), If(Vec<(Vec<String>,Vec<Action>)>,Vec<Action>), While(Vec<String>,Vec<Action>), Repeat(Vec<String>,Vec<Action>), Assign(String,Vec<String>), Popup(String, String), Clear(String), Close, AddTask(String,String,String), RemoveSelected(String), SaveList(String,String,Option<String>), LoadList(String,String) }
 #[derive(Debug)]
 enum Control {
     Panel(String,u32,u32,u32,u32),
@@ -230,6 +230,8 @@ fn parse_action_block(lines: &[Line], index: &mut usize, indent: usize) -> Resul
             "show" | "hide" if w.len()==2 => Action::Visible(w[1].clone(),w[0]=="show"),
             "enable" | "disable" if w.len()==2 => Action::Enabled(w[1].clone(),w[0]=="enable"),
             "close" if w.len()==1 => Action::Close,
+            "add" if w.len()==5 && w[2]=="to" && w[3]=="list" => Action::AddList(w[4].clone(),literal(line,&w[1])?.into()),
+            "remove" if w.len()==5 && w[1]=="selected" && w[2]=="from" && w[3]=="list" => Action::RemoveList(w[4].clone()),
             "add" if w.len()==9 && w[1]=="input" && w[3]=="with" && w[4]=="dropdown" && w[6]=="to" && w[7]=="list" => Action::AddTask(w[2].clone(),w[5].clone(),w[8].clone()),
             "remove" if w.len()==6 && w[1]=="selected" && w[2]=="from" && w[3]=="list" && w[5]=="confirmed" => Action::RemoveSelected(w[4].clone()),
             "load" if w.len()==5 && w[1]=="input" && w[3]=="from" => Action::EditFile(false,w[2].clone(),if w[4]=="dialog" { None } else { Some(literal(line,&w[4])?.to_owned()) }),
@@ -393,6 +395,8 @@ fn parse(lines: &[Line]) -> Result<Program, String> {
 }
 fn validate_actions(list: &[Action], variables: &HashMap<String,Type>, inputs: &HashSet<String>, checkboxes: &HashSet<String>, dropdowns: &HashSet<String>, lists: &HashSet<String>, ui_names: &HashSet<String>, text_targets: &HashSet<String>, styles: &HashMap<String,Style>, in_close: bool) -> Result<(),String> {
     for action in list { match action {
+        Action::AddList(name,text) => { if !lists.contains(name) { return Err(format!("liste inconnue : {name}")); } let allowed=inputs.iter().cloned().chain(variables.keys().cloned()).collect(); interpolation(text,&allowed)?; },
+        Action::RemoveList(name) => if !lists.contains(name) { return Err(format!("liste inconnue : {name}")); },
         Action::StyleColor(name,_,_) => if !styles.contains_key(name) { return Err(format!("contrôle sans style ou inconnu : {name}")); },
         Action::ClearList(name) => if !lists.contains(name) { return Err(format!("liste inconnue : {name}")); },
         Action::Beep(freq,duration) => { if expressions::parse(freq,variables)?.kind != Type::Nombre || expressions::parse(duration,variables)?.kind != Type::Nombre { return Err("beep attend une fréquence et une durée numériques".into()); } },
@@ -509,6 +513,12 @@ fn emit_actions(c: &mut String, list: &[Action], inputs: &HashSet<String>, varia
             let target=if name == "status" { "status_window".to_string() } else { format!("field_{name}") };
             c.push_str(&format!("SetWindowTextA({target}, text); InvalidateRect({target}, NULL, TRUE); }}\n"));
         }
+        Action::AddList(name,text) => {
+            c.push_str("{ char text[4096] = {0}, value[2048];\n");
+            interpolation_append(c,"text",text,inputs,variables)?;
+            c.push_str(&format!("SendMessageA(field_{name}, LB_ADDSTRING, 0, (LPARAM)text); }}\n"));
+        }
+        Action::RemoveList(name) => c.push_str(&format!("{{ LRESULT selected = SendMessageA(field_{name}, LB_GETCURSEL, 0, 0); if (selected != LB_ERR) SendMessageA(field_{name}, LB_DELETESTRING, (WPARAM)selected, 0); }}\n")),
         Action::StyleColor(name,foreground,value) => {
             c.push_str(&format!("style_{name}.{} = {value}; InvalidateRect(field_{name}, NULL, TRUE);\n", if *foreground { "color" } else { "bg" }));
         }
@@ -544,7 +554,7 @@ fn generate(p: &Program) -> Result<String, String> {
     let inputs: HashSet<String> = p.controls.iter().filter_map(|c| match c { Control::Input(n,_,_,_,_) | Control::Textarea(n,_,_,_,_) => Some(n.clone()), _ => None }).collect();
     let has_status = p.controls.iter().any(|c| matches!(c, Control::Status(_)));
     let mut c = String::from("#include <windows.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\nstatic HWND main_window;\n");
-    c.push_str("#include <commdlg.h>\n");
+    c.push_str("#include <commdlg.h>\nstatic int vex_file_exists(const char *path) { DWORD a = GetFileAttributesA(path); return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY); }\n");
     if has_status { c.push_str("static HWND status_window;\n"); }
     let mut vars: Vec<_> = p.variables.iter().collect(); vars.sort_by_key(|(name,_)| *name);
     for (name,kind) in vars {
@@ -1055,6 +1065,13 @@ mod tests {
         assert_eq!(tokens("close #abcdef").unwrap(),vec!["close"]);
         assert_eq!(tokens("#abcdef").unwrap(),Vec::<String>::new());
         assert!(parse(&[root,line(4,"on start"),line(8,"clear list absent")]).is_err());
+    }
+    #[test] fn listes_et_fichiers() {
+        let lines=[line(0,"window \"X\" size 400x200 light"),line(4,"list elements at 1, 1 size 100x100"),line(4,"set nom = \"test\""),line(4,"on start"),line(8,"add \"Bonjour {nom}\" to list elements"),line(8,"remove selected from list elements"),line(8,"if file_exists(\"notes.txt\")"),line(12,"clear list elements")];
+        let code=generate(&parse(&lines).unwrap()).unwrap();
+        for pattern in ["LB_ADDSTRING", "LB_DELETESTRING", "LB_RESETCONTENT", "vex_file_exists(\"notes.txt\")"] { assert!(code.contains(pattern)); }
+        assert!(parse(&[lines[0].clone(),line(4,"on start"),line(8,"if file_exists(123)"),line(12,"close")]).is_err());
+        assert!(parse(&[lines[0].clone(),line(4,"on start"),line(8,"add \"X\" to list absent")]).is_err());
     }
     #[test] fn echappement_c() { assert_eq!(cstr("é\""), "\"\\303\\251\\\"\""); }
 }

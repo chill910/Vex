@@ -12,6 +12,9 @@ window "Carte Vex" size 560x390 light
         load input notes from dialog
     button vider "Vider liste" at 400, 145
         clear list elements
+    on start
+        add "Element initial" to list elements
     on key "Escape"
+        clear list elements
         set color of titre to red
         set bg of carte to #202020

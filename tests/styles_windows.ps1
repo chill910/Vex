@@ -5,6 +5,7 @@ using System;
 using System.Runtime.InteropServices;
 public static class StylesTest {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, IntPtr text);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr hwnd, IntPtr rect, IntPtr region, uint flags);
     [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hwnd);
@@ -26,11 +27,14 @@ try {
     $parent = $p.MainWindowHandle
     $panel = [StylesTest]::FindWindowExW($parent, [IntPtr]::Zero, 'STATIC', [IntPtr]::Zero)
     if ($panel -eq [IntPtr]::Zero) { throw 'Panneau absent.' }
+    $list = [StylesTest]::FindWindowExW($parent, [IntPtr]::Zero, 'LISTBOX', [IntPtr]::Zero)
+    if ($list -eq [IntPtr]::Zero -or [StylesTest]::SendMessageW($list, 0x018B, [IntPtr]::Zero, [IntPtr]::Zero).ToInt64() -ne 1) { throw 'Ajout dans la liste incorrect.' }
     if ((Couleur $panel) -ne 0x302010) { throw "Couleur initiale du panneau incorrecte : $(Couleur $panel)" }
     [void][StylesTest]::PostMessageW($parent, 0x0100, [IntPtr]27, [IntPtr]::Zero)
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     do { Start-Sleep -Milliseconds 50; $pixel = Couleur $panel } while ($pixel -ne 0x202020 -and [DateTime]::UtcNow -lt $deadline)
     if ($pixel -ne 0x202020) { throw "Couleur dynamique du panneau incorrecte : $pixel" }
+    if ([StylesTest]::SendMessageW($list, 0x018B, [IntPtr]::Zero, [IntPtr]::Zero).ToInt64() -ne 0) { throw 'Liste non vide.' }
 } finally {
     if (-not $p.HasExited) { [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(3000)) { $p.Kill(); $p.WaitForExit() } }
 }
