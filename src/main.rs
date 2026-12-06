@@ -1,4 +1,6 @@
 mod expressions;
+#[cfg(test)]
+mod studio_library;
 use std::collections::{HashMap, HashSet};
 use expressions::Type;
 use std::env;
@@ -1110,6 +1112,36 @@ mod tests {
         for pattern in ["LB_ADDSTRING", "LB_DELETESTRING", "LB_RESETCONTENT", "vex_file_exists(\"notes.txt\")"] { assert!(code.contains(pattern)); }
         assert!(parse(&[lines[0].clone(),line(4,"on start"),line(8,"if file_exists(123)"),line(12,"close")]).is_err());
         assert!(parse(&[lines[0].clone(),line(4,"on start"),line(8,"add \"X\" to list absent")]).is_err());
+    }
+    #[test] fn tous_les_modeles_studio_sont_valides() {
+        use crate::studio_library::{Contexte, MODELES};
+        let base = "window \"Test\" size 720x480 light\n    set compteur = 0\n    input nom \"Nom\" at 20, 20 width 200\n    textarea notes at 20, 50 size 200x100\n    text message \"Texte\" at 20, 160\n    text titre \"Titre\" at 20, 190 color red\n    list elements at 20, 220 size 200x100\n    dropdown choix [\"Un\", \"Deux\"] at 230, 20 width 120\n    checkbox actif \"Actif\" at 230, 50 checked\n    button action \"Action\" at 230, 80\n        popup \"Test\" \"OK\"\n    status \"Pret\" at bottom\n";
+        for modele in MODELES {
+            if modele.contexte == Contexte::Import { continue; }
+            let source = match modele.contexte {
+                Contexte::Projet => modele.code.to_string(),
+                Contexte::Declaration => format!("window \"Test\" size 720x480 light\n{}",modele.code),
+                Contexte::Evenement => format!("{base}{}",modele.code),
+                Contexte::Action => format!("{base}    button \"Tester\" at 230, 120\n{}",modele.code),
+                Contexte::Import => unreachable!(),
+            };
+            let lignes: Vec<Line>=source.lines().map(|raw| line(raw.len()-raw.trim_start().len(),raw.trim_start())).collect();
+            let program=parse(&lignes).unwrap_or_else(|e|panic!("{} / {} : {e}",modele.categorie,modele.nom));
+            generate(&program).unwrap_or_else(|e|panic!("{} / {} : {e}",modele.categorie,modele.nom));
+        }
+        let results=crate::studio_library::chercher("evenement echap");
+        assert!(results.iter().any(|i|MODELES[*i].nom=="Touche Échap"));
+        assert!(crate::studio_library::chercher("inexistantxyz").is_empty());
+        assert_eq!(crate::studio_library::chercher("").len(),MODELES.len());
+        let dir=std::env::temp_dir().join(format!("vex-modele-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("interface.vx"),"window \"Import\" size 400x200 light\n").unwrap();
+        let import=MODELES.iter().find(|m|m.contexte==Contexte::Import).unwrap();
+        std::fs::write(dir.join("projet.vx"),import.code).unwrap();
+        let mut lignes=Vec::new();
+        let result=read_lines(&dir.join("projet.vx"),&mut Vec::new(),&mut HashSet::new(),&mut lignes).and_then(|_|parse(&lignes).map(|_|()));
+        std::fs::remove_dir_all(&dir).unwrap();
+        result.unwrap();
     }
     #[test] fn echappement_c() { assert_eq!(cstr("é\""), "\"\\303\\251\\\"\""); }
 }
