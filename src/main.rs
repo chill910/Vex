@@ -815,7 +815,7 @@ static void vex_load_list(HWND list, const char *path) {
     timer = 1;
     for (index,control) in p.controls.iter().enumerate() { let id = 100 + index; match control {
         Control::Variable(name, words) => emit_assignment(&mut c,name,words,&p.variables)?,
-        Control::Panel(name,x,y,width,height) => c.push_str(&format!(" field_{name} = CreateWindowExA(0, \"STATIC\", \"\", WS_CHILD|WS_VISIBLE|SS_OWNERDRAW, {x}, {y}, {width}, {height}, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n")),
+        Control::Panel(name,x,y,width,height) => c.push_str(&format!(" field_{name} = CreateWindowExA(0, \"STATIC\", \"\", WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS|SS_OWNERDRAW, {x}, {y}, {width}, {height}, main_window, (HMENU)(INT_PTR){id}, instance, NULL);\n")),
         Control::Text(name,t,x,y) => {
             let assign=name.as_ref().map(|n|format!("field_{n} = ")).unwrap_or_default();
             let styled=name.as_ref().map(|n|p.styles.contains_key(n)).unwrap_or(false);
