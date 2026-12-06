@@ -14,12 +14,42 @@ fn texte_editeur(source: &str) -> String {
 }
 #[cfg(any(windows, test))]
 fn texte_fichier(source: &str) -> String { source.replace("\r\n", "\n") }
+// Les positions de l'éditeur Win32 sont exprimées en unités UTF-16.
+#[cfg(any(windows, test))]
+fn indentation(text: &[u16], start: usize, end: usize, outdent: bool) -> (usize, usize, Vec<u16>, usize, usize) {
+    let start=start.min(text.len()); let end=end.min(text.len()).max(start);
+    if start == end && !outdent { return (start,end,vec![32;4],start+4,start+4); }
+    let first=text[..start].iter().rposition(|&c| c == 10).map_or(0,|i|i+1);
+    let last_pos=if end>start && text.get(end-1)==Some(&10) { end-1 } else { end };
+    let last=text[last_pos..].iter().position(|&c|c==10).map_or(text.len(),|i|last_pos+i+1);
+    let mut result=Vec::new(); let mut new_start=start; let mut new_end=end;
+    let mut at=first;
+    while at < last || (at == first && first == last) {
+        let line_end=text[at..last].iter().position(|&c|c==10).map_or(last,|i|at+i+1);
+        let remove=if outdent { if text.get(at)==Some(&9) { 1 } else { text[at..line_end].iter().take(4).take_while(|&&c|c==32).count() } } else { 0 };
+        let add=if outdent { 0 } else { 4 };
+        if at <= start { new_start=new_start + add - remove.min(start-at); }
+        if at < end || start == end { new_end=new_end + add - remove.min(end-at); }
+        result.extend(std::iter::repeat(32).take(add)); result.extend_from_slice(&text[at+remove..line_end]);
+        if line_end == at { break; } at=line_end;
+    }
+    (first,last,result,new_start,new_end)
+}
 #[cfg(test)]
 mod tests {
     #[test] fn normalise_retours_et_bom() {
         let text = super::texte_editeur("\u{feff}bonjour\nligne\r\nfin");
         assert_eq!(text, "bonjour\r\nligne\r\nfin");
         assert_eq!(super::texte_fichier(&text), "bonjour\nligne\nfin");
+    }
+    #[test] fn indentation_selection_et_unicode() {
+        let t:Vec<u16>="é😀\r\n  b\r\nc".encode_utf16().collect();
+        let (a,b,r,s,e)=super::indentation(&t,0,9,false);
+        assert_eq!(String::from_utf16(&r).unwrap(),"    é😀\r\n      b\r\n");
+        assert_eq!((a,b,s,e),(0,10,4,17));
+        let t:Vec<u16>="    a\r\n  b".encode_utf16().collect();
+        let (_,_,r,s,e)=super::indentation(&t,0,t.len(),true);
+        assert_eq!(String::from_utf16(&r).unwrap(),"a\r\nb"); assert_eq!((s,e),(0,4));
     }
     #[test] fn unicode_preserve() {
         assert_eq!(super::texte_fichier(&super::texte_editeur("écrire ☀\n")), "écrire ☀\n");
@@ -85,6 +115,10 @@ mod windows {
     const IDYES: i32 = 6;
     const IDNO: i32 = 7;
     const ID_EDIT: usize = 100;
+    const ID_GUTTER: usize = 314;
+    const EM_GETFIRSTVISIBLELINE: u32 = 0x00ce;
+    const EM_GETLINECOUNT: u32 = 0x00ba;
+    const EM_POSFROMCHAR: u32 = 0x00d6;
     const ID_SNIPPETS: usize = 101;
     const ID_NEW: usize = 201;
     const ID_OPEN: usize = 202;
@@ -223,7 +257,7 @@ mod windows {
     const ACCENT: u32 = rgb(72, 195, 215);
     struct Theme { background: Handle, panel: Handle, editor: Handle, font_ui: Handle }
     struct Design { code_tab: Handle, visual_tab: Handle, canvas: Handle, kinds: Handle, styles: Handle, add: Handle, help: Handle, text: Handle, size: Handle, apply: Handle, apply_style: Handle, fore: Handle, bg: Handle, colors: Handle, active: bool, selected: Option<usize>, drag: Option<(usize,i32,i32)>, old_proc: isize }
-    struct State { design: Design, hwnd: Handle, edit: Handle, list: Handle, search: Handle, detail: Handle, insert: Handle, visible: Vec<usize>, log: Handle, status: Handle, guide: Handle, title: Handle, subtitle: Handle, library_label: Handle, editor_label: Handle, log_label: Handle, buttons: Vec<Handle>, theme: Theme, old_edit_proc: isize, path: Option<PathBuf>, busy: bool, sender: Sender<String>, receiver: Receiver<String> }
+    struct State { design: Design, hwnd: Handle, edit: Handle, gutter: Handle, font_code: Handle, list: Handle, search: Handle, detail: Handle, insert: Handle, visible: Vec<usize>, log: Handle, status: Handle, guide: Handle, title: Handle, subtitle: Handle, library_label: Handle, editor_label: Handle, log_label: Handle, buttons: Vec<Handle>, theme: Theme, old_edit_proc: isize, path: Option<PathBuf>, busy: bool, sender: Sender<String>, receiver: Receiver<String> }
     thread_local! { static STATE: RefCell<Option<State>> = const { RefCell::new(None) }; }
     fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() }
     unsafe fn set_text(hwnd: Handle, text: &str) { SetWindowTextW(hwnd, wide(text).as_ptr()); }
@@ -401,7 +435,7 @@ mod windows {
         SetFocus(edit); refresh();
     }
     unsafe fn layout(hwnd: Handle) {
-        let Some((edit,list,search,detail,insert,log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons,code_tab,visual_tab,canvas,kinds,styles,add,help,text,size,apply,apply_style,fore,bg_color,colors,active)) = state(|s| (s.edit,s.list,s.search,s.detail,s.insert,s.log,s.status,s.guide,s.title,s.subtitle,s.library_label,s.editor_label,s.log_label,s.buttons.clone(),s.design.code_tab,s.design.visual_tab,s.design.canvas,s.design.kinds,s.design.styles,s.design.add,s.design.help,s.design.text,s.design.size,s.design.apply,s.design.apply_style,s.design.fore,s.design.bg,s.design.colors,s.design.active)) else { return; };
+        let Some((edit,gutter,list,search,detail,insert,log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons,code_tab,visual_tab,canvas,kinds,styles,add,help,text,size,apply,apply_style,fore,bg_color,colors,active)) = state(|s| (s.edit,s.gutter,s.list,s.search,s.detail,s.insert,s.log,s.status,s.guide,s.title,s.subtitle,s.library_label,s.editor_label,s.log_label,s.buttons.clone(),s.design.code_tab,s.design.visual_tab,s.design.canvas,s.design.kinds,s.design.styles,s.design.add,s.design.help,s.design.text,s.design.size,s.design.apply,s.design.apply_style,s.design.fore,s.design.bg,s.design.colors,s.design.active)) else { return; };
         let mut rect = Rect {left:0,top:0,right:0,bottom:0}; GetClientRect(hwnd,&mut rect);
         let w=rect.right.max(760); let h=rect.bottom.max(600); let side=250;
         MoveWindow(title,20,13,400,35,1);
@@ -420,7 +454,8 @@ mod windows {
         MoveWindow(code_tab,main_x+main_width-205,main_y-4,80,26,1);
         MoveWindow(visual_tab,main_x+main_width-120,main_y-4,120,26,1);
         let log_height=142; let status_y=h-30; let log_y=status_y-log_height-10;
-        MoveWindow(edit,main_x,main_y+26,main_width,(log_y-main_y-53).max(80),1);
+        MoveWindow(gutter,main_x,main_y+26,55,(log_y-main_y-53).max(80),1);
+        MoveWindow(edit,main_x+55,main_y+26,(main_width-55).max(45),(log_y-main_y-53).max(80),1);
         MoveWindow(kinds,main_x,main_y+28,160,220,1);
         MoveWindow(styles,main_x+168,main_y+28,140,220,1);
         MoveWindow(add,main_x+316,main_y+28,140,28,1);
@@ -433,7 +468,7 @@ mod windows {
         MoveWindow(colors,main_x+276,main_y+96,180,27,1);
         MoveWindow(help,main_x,main_y+129,main_width,36,1);
         MoveWindow(canvas,main_x,main_y+169,main_width,(log_y-main_y-196).max(80),1);
-        ShowWindow(edit,if active {0} else {5});
+        ShowWindow(edit,if active {0} else {5}); ShowWindow(gutter,if active {0} else {5});
         for control in [kinds,styles,add,help,text,size,apply,apply_style,fore,bg_color,colors,canvas] { ShowWindow(control,if active {5} else {0}); }
         MoveWindow(log_label,main_x,log_y-22,main_width,18,1);
         MoveWindow(log,main_x,log_y,main_width,log_height,1);
@@ -593,18 +628,55 @@ mod windows {
         if msg == WM_MOUSEMOVE && state(|s|s.design.drag.is_some()).unwrap_or(false) { return 0; }
         if old != 0 { CallWindowProcW(old,hwnd,msg,w,l) } else { DefWindowProcW(hwnd,msg,w,l) }
     }
+    unsafe fn draw_gutter(item: &mut DrawItem) {
+        let Some((edit,font))=state(|s|(s.edit,s.font_code)) else { return; };
+        let brush=CreateSolidBrush(PANEL); let pen=CreatePen(0,1,PANEL);
+        let old_brush=SelectObject(item.dc,brush); let old_pen=SelectObject(item.dc,pen);
+        RoundRect(item.dc,item.rect.left,item.rect.top,item.rect.right,item.rect.bottom,0,0);
+        SelectObject(item.dc,old_brush); SelectObject(item.dc,old_pen); DeleteObject(brush); DeleteObject(pen);
+        let old_font=SelectObject(item.dc,font); SetBkMode(item.dc,1); SetTextColor(item.dc,MUTED);
+        let text:Vec<u16>=get_text(edit).encode_utf16().collect();
+        let first=SendMessageW(edit,EM_GETFIRSTVISIBLELINE,0,0).max(0) as usize;
+        let count=SendMessageW(edit,EM_GETLINECOUNT,0,0).max(0) as usize;
+        let initial=SendMessageW(edit,EM_LINEINDEX,first,0).max(0) as usize;
+        let mut number=1+text[..initial.min(text.len())].iter().filter(|&&c| c==10).count();
+        for line in first..count {
+            let offset=SendMessageW(edit,EM_LINEINDEX,line,0); if offset<0 { break; } let offset=offset as usize;
+            let pos=SendMessageW(edit,EM_POSFROMCHAR,offset,0); if pos == -1 { break; }
+            let y=((pos as usize >> 16) as u16 as i16) as i32 + 1;
+            if y >= item.rect.bottom { break; }
+            if offset==0 || text.get(offset.wrapping_sub(1))==Some(&10) {
+                let label=wide(&number.to_string()); let mut r=Rect {left:2,top:y,right:item.rect.right-6,bottom:y+24};
+                DrawTextW(item.dc,label.as_ptr(),-1,&mut r,0x0002|0x0020|0x0800);
+            }
+            let next=SendMessageW(edit,EM_LINEINDEX,line+1,0);
+            if next>=0 && text.get((next as usize).wrapping_sub(1))==Some(&10) { number+=1; }
+        }
+        SelectObject(item.dc,old_font);
+    }
+    unsafe fn indent_edit(hwnd: Handle, outdent: bool) {
+        let mut start=0u32; let mut end=0u32;
+        SendMessageW(hwnd,EM_GETSEL,&mut start as *mut u32 as usize,&mut end as *mut u32 as isize);
+        let text:Vec<u16>=get_text(hwnd).encode_utf16().collect();
+        let (a,b,mut replacement,s,e)=super::indentation(&text,start as usize,end as usize,outdent);
+        if text[a..b] != replacement { replacement.push(0); SendMessageW(hwnd,EM_SETSEL,a,b as isize); SendMessageW(hwnd,EM_REPLACESEL,1,replacement.as_ptr() as isize); }
+        SendMessageW(hwnd,EM_SETSEL,s,e as isize); refresh();
+    }
     unsafe extern "system" fn edit_proc(hwnd: Handle,msg:u32,w:Wparam,l:Lparam)->Resultat {
         let old=state(|s|s.old_edit_proc).unwrap_or(0);
         if msg == WM_GETDLGCODE { return 0x0004 | 0x0002; }
-        if msg == WM_CHAR && w == 9 { SendMessageW(hwnd,EM_REPLACESEL,1,wide("    ").as_ptr() as isize); refresh(); return 0; }
+        if msg == WM_CHAR && w == 9 { indent_edit(hwnd,GetKeyState(0x10)<0); return 0; }
         let result = if old != 0 { CallWindowProcW(old,hwnd,msg,w,l) } else { DefWindowProcW(hwnd,msg,w,l) };
         if msg == WM_KEYUP { refresh(); }
+        if matches!(msg, WM_KEYUP | WM_CHAR | 0x0115 | 0x020a | 0x0005 | 0x000c | 0x00b6 | 0x00b7 | 0x00c2) {
+            if let Some(gutter)=state(|s|s.gutter) { InvalidateRect(gutter,ptr::null(),1); }
+        }
         result
     }
     unsafe extern "system" fn proc(hwnd: Handle,msg:u32,w:Wparam,l:Lparam)->Resultat {
         match msg {
             WM_GETMINMAXINFO => { if l != 0 { let info=&mut *(l as *mut MinMaxInfo); info.min_track.x=800; info.min_track.y=640; } return 0; }
-            WM_DRAWITEM => { if l != 0 { let item=&mut *(l as *mut DrawItem); if item.control_id as usize == ID_CANVAS { draw_canvas(item); return 1; } if item.control_type == 4 { draw_button(item); return 1; } } }
+            WM_DRAWITEM => { if l != 0 { let item=&mut *(l as *mut DrawItem); if item.control_id as usize == ID_CANVAS { draw_canvas(item); return 1; } if item.control_id as usize == ID_GUTTER { draw_gutter(item); return 1; } if item.control_type == 4 { draw_button(item); return 1; } } }
             WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
                 if let Some((edit,list,search,detail,log,status,guide,title,subtitle,library_label,editor_label,log_label,bg,panel,editor)) = state(|s| (s.edit,s.list,s.search,s.detail,s.log,s.status,s.guide,s.title,s.subtitle,s.library_label,s.editor_label,s.log_label,s.theme.background,s.theme.panel,s.theme.editor)) {
                     let target=l as Handle; let dc=w as Handle;
@@ -664,6 +736,7 @@ mod windows {
         let buttons: Vec<Handle> = [(ID_NEW,"Nouveau"),(ID_OPEN,"Ouvrir"),(ID_SAVE,"Enregistrer"),(ID_CHECK,"Vérifier"),(ID_BUILD,"Compiler"),(ID_RUN,"Lancer"),(ID_FOLDER,"Dossier"),(ID_ENV,"Environnement"),(ID_INSTALL,"Installer TCC"),(ID_ASSOCIER,"Associer les fichiers .vx")].iter().map(|(id,title)|control(instance,hwnd,"BUTTON",title,BS_OWNERDRAW,*id)).collect();
         let edit=control(instance,hwnd,"EDIT","",WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN,ID_EDIT);
         SendMessageW(edit,EM_SETLIMITTEXT,2_000_000,0);
+        let gutter=control(instance,hwnd,"BUTTON","",BS_OWNERDRAW,ID_GUTTER);
         let code_tab=control(instance,hwnd,"BUTTON","Code",BS_OWNERDRAW,ID_VIEW_CODE);
         let visual_tab=control(instance,hwnd,"BUTTON","Interface",BS_OWNERDRAW,ID_VIEW_DESIGN);
         let canvas=control(instance,hwnd,"BUTTON","",BS_OWNERDRAW,ID_CANVAS);
@@ -706,7 +779,7 @@ mod windows {
         SendMessageW(title,WM_SETFONT,font_title as usize,1);
         for control in [library_label,editor_label,log_label] { SendMessageW(control,WM_SETFONT,font_section as usize,1); }
         let (sender,receiver)=mpsc::channel();
-        STATE.with(|s| *s.borrow_mut()=Some(State { design: Design { code_tab,visual_tab,canvas,kinds,styles,add,help,text,size,apply,apply_style,fore,bg,colors,active:false,selected:None,drag:None,old_proc:0 }, hwnd,edit,list,search,detail,insert,visible:Vec::new(),log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons,theme:Theme { background,panel,editor,font_ui },old_edit_proc:0,path:None,busy:false,sender,receiver }));
+        STATE.with(|s| *s.borrow_mut()=Some(State { design: Design { code_tab,visual_tab,canvas,kinds,styles,add,help,text,size,apply,apply_style,fore,bg,colors,active:false,selected:None,drag:None,old_proc:0 }, hwnd,edit,gutter,font_code,list,search,detail,insert,visible:Vec::new(),log,status,guide,title,subtitle,library_label,editor_label,log_label,buttons,theme:Theme { background,panel,editor,font_ui },old_edit_proc:0,path:None,busy:false,sender,receiver }));
         let old=SetWindowLongPtrW(edit,-4,edit_proc as *const () as isize); change(|s|s.old_edit_proc=old);
         let old_canvas=SetWindowLongPtrW(canvas,-4,canvas_proc as *const () as isize); change(|s|s.design.old_proc=old_canvas);
         if let Some(arg) = env::args_os().nth(1) {

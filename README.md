@@ -86,3 +86,5 @@ Les applications générées utilisent actuellement des API Windows ANSI : l'aff
 `cargo test --locked` vérifie notamment les modèles de Studio et les exemples de la documentation. Le workflow de tests Windows compile les exemples et vérifie l'installation locale, les contrôles, les raccourcis, les styles et Studio.
 
 Une alerte antivirus ou SmartScreen ne prouve ni un faux positif ni une infection. Ne désactivez pas la protection : consultez l'historique de protection et conservez le message. `vex sign fichier.exe` ou `build.ps1 -Sign` peuvent signer un exécutable sous Windows si exactement un certificat de signature valide avec clé privée est disponible dans `Cert:\CurrentUser\My`. La signature utilise un serveur d'horodatage externe ; elle ne garantit pas l'absence d'alertes ni une réputation SmartScreen suffisante.
+
+Dans l’onglet **Code** de Studio, les lignes du fichier sont numérotées à gauche. `Tab` insère quatre espaces ou indente les lignes sélectionnées ; `Maj+Tab` désindente les lignes sélectionnées (ou la ligne courante).

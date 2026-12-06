@@ -29,6 +29,7 @@ try {
     $code = [InterfaceTest]::GetDlgItem($parent, 300)
     $visuel = [InterfaceTest]::GetDlgItem($parent, 301)
     $canvas = [InterfaceTest]::GetDlgItem($parent, 302)
+    $gouttiere = [InterfaceTest]::GetDlgItem($parent, 314)
     $types = [InterfaceTest]::GetDlgItem($parent, 303)
     $styles = [InterfaceTest]::GetDlgItem($parent, 304)
     $ajouter = [InterfaceTest]::GetDlgItem($parent, 305)
@@ -39,11 +40,18 @@ try {
     $avantPlan = [InterfaceTest]::GetDlgItem($parent, 311)
     $fond = [InterfaceTest]::GetDlgItem($parent, 312)
     $couleurs = [InterfaceTest]::GetDlgItem($parent, 313)
-    if (@($edit,$code,$visuel,$canvas,$types,$styles,$ajouter,$texte,$taille,$appliquer,$style,$avantPlan,$fond,$couleurs) -contains [IntPtr]::Zero) { throw 'Controle de construction absent.' }
+    if (@($edit,$code,$visuel,$canvas,$gouttiere,$types,$styles,$ajouter,$texte,$taille,$appliquer,$style,$avantPlan,$fond,$couleurs) -contains [IntPtr]::Zero) { throw 'Controle de construction absent.' }
+    if (-not [InterfaceTest]::IsWindowVisible($gouttiere)) { throw 'Numeros de lignes absents.' }
+    [void][InterfaceTest]::Texte($edit, 0x000C, [IntPtr]::Zero, "alpha`r`nbeta`r`nfin")
+    [void][InterfaceTest]::SendMessageW($edit, 0x00B1, [IntPtr]0, [IntPtr]11)
+    [void][InterfaceTest]::SendMessageW($edit, 0x0102, [IntPtr]9, [IntPtr]::Zero)
+    if ((Texte $edit) -ne "    alpha`r`n    beta`r`nfin") { throw 'Indentation de la selection incorrecte.' }
+    [void][InterfaceTest]::SendMessageW($edit, 0x00C7, [IntPtr]::Zero, [IntPtr]::Zero)
+    if ((Texte $edit) -ne "alpha`r`nbeta`r`nfin") { throw 'Annulation de l indentation incorrecte.' }
     $source = "window `"Demo`" size 500x300 light`r`n    text titre `"Ancien`" at 20, 20 color red # commentaire`r`n    button bouton `"OK`" at 20, 100`r`n        popup `"Titre`" `"Action intacte`"`r`n"
     [void][InterfaceTest]::Texte($edit, 0x000C, [IntPtr]::Zero, $source)
     Clic $visuel
-    if (-not [InterfaceTest]::IsWindowVisible($canvas) -or [InterfaceTest]::IsWindowVisible($edit)) { throw 'Onglet graphique non visible.' }
+    if (-not [InterfaceTest]::IsWindowVisible($canvas) -or [InterfaceTest]::IsWindowVisible($edit) -or [InterfaceTest]::IsWindowVisible($gouttiere)) { throw 'Onglet graphique non visible.' }
     $r = [InterfaceTest+Rect]::new(); [void][InterfaceTest]::GetClientRect($canvas, [ref]$r)
     $scale = [Math]::Min(1.0, [Math]::Min(($r.Right - 24) / 500.0, ($r.Bottom - 24) / 300.0))
     $x = 12 + [int][Math]::Floor(22 * $scale); $y = 12 + [int][Math]::Floor(22 * $scale)
