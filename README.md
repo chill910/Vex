@@ -71,7 +71,7 @@ Les boutons **Vérifier**, **Compiler** et **Lancer** enregistrent d'abord le do
 - [Guide d'apprentissage](GUIDE_APPRENTISSAGE.md) : prise en main et dépannage.
 - [Référence Vex](REFERENCE_VEX.md) : contrôles, styles, événements, expressions, actions et fichiers.
 - [Skill pour assistants IA](UTILISER_SKILL_IA.md) : utilisation avec des clients compatibles Claude, Gemini et d'autres assistants.
-- [Démonstration vidéo](video_tutoriel/script_et_demo.md) et fichiers dans `examples/`.
+- `examples/` : exemples de programmes Vex complets.
 
 Les applications générées utilisent actuellement des API Windows ANSI : l'affichage des caractères non ASCII dépend de la page de codes. Les fonctions `task`, les listes générales, JSON, HTTP et canvas ne sont pas encore implémentés ; les listes disponibles sont des contrôles graphiques.
 
