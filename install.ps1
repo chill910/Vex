@@ -1,7 +1,6 @@
 param(
     [switch]$CompilerOnly,
-    [switch]$Local,
-    [string]$Bundle
+    [switch]$Local
 )
 $ErrorActionPreference = 'Stop'
 if (-not $env:LOCALAPPDATA) { throw 'LOCALAPPDATA est indisponible : Windows est requis.' }
@@ -33,19 +32,8 @@ function Install-TinyCC {
     }
 }
 
-if (($CompilerOnly -and $Local) -or ($Bundle -and ($CompilerOnly -or $Local))) { throw 'Choisissez une seule option : CompilerOnly, Local ou Bundle.' }
+if ($CompilerOnly -and $Local) { throw 'Choisissez une seule option : CompilerOnly ou Local.' }
 if ($CompilerOnly) { Install-TinyCC; return }
-if ($Bundle) {
-    $Bundle = (Resolve-Path -LiteralPath $Bundle).ProviderPath
-    foreach ($relative in @('bin\vex.exe', 'bin\vex_studio.exe', 'bin\vex_studio.ico', 'tcc\tcc.exe', 'examples')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $Bundle $relative))) { throw "Archive Vex incomplete : $relative" }
-    }
-    if (-not (Test-Path -LiteralPath $tccExe -PathType Leaf)) {
-        if (Test-Path -LiteralPath $tccDir) { throw "Le dossier $tccDir existe sans tcc.exe ; corrigez-le avant de recommencer." }
-        New-Item -ItemType Directory -Force -Path $root | Out-Null
-        Copy-Item -LiteralPath (Join-Path $Bundle 'tcc') -Destination $tccDir -Recurse
-    }
-}
 $availableC = Test-Path -LiteralPath $tccExe -PathType Leaf
 foreach ($name in @('tcc', 'zig', 'gcc', 'cl')) {
     if (Get-Command $name -CommandType Application -ErrorAction SilentlyContinue) { $availableC = $true; break }
@@ -53,46 +41,19 @@ foreach ($name in @('tcc', 'zig', 'gcc', 'cl')) {
 if (-not $availableC) { Install-TinyCC }
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
 $names = @('vex.exe', 'vex_studio.exe', 'vex_studio.ico')
-if ($Bundle) {
-    foreach ($name in $names) { Copy-Item -LiteralPath (Join-Path $Bundle ("bin\" + $name)) -Destination (Join-Path $binDir $name) -Force }
-    $examplesDir = Join-Path $root 'examples'
-    New-Item -ItemType Directory -Force -Path $examplesDir | Out-Null
-    Get-ChildItem -LiteralPath (Join-Path $Bundle 'examples') -File -Filter '*.vx' | ForEach-Object {
-        $destination = Join-Path $examplesDir $_.Name
-        if (-not (Test-Path -LiteralPath $destination)) { Copy-Item -LiteralPath $_.FullName -Destination $destination }
-    }
-} elseif ($Local) {
-    if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) { throw 'Cargo est requis pour compiler depuis un clone local.' }
-    if (-not $PSScriptRoot -or -not (Test-Path (Join-Path $PSScriptRoot 'Cargo.toml'))) { throw 'Utilisez -Local depuis le fichier install.ps1 du depot clone.' }
-    Push-Location $PSScriptRoot
-    try {
-        & cargo build --release --locked --bins
-        if ($LASTEXITCODE -ne 0) { throw 'La compilation locale a echoue.' }
-        foreach ($name in $names) {
-            if ($name -eq 'vex_studio.ico') { $source = Join-Path $PSScriptRoot 'assets\vex_studio.ico' }
-            else { $source = Join-Path $PSScriptRoot ("target\release\" + $name) }
-            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Binaire absent : $source" }
-            Copy-Item -LiteralPath $source -Destination (Join-Path $binDir $name) -Force
-        }
-    } finally { Pop-Location }
-} else {
-    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/chill910/Vex/releases/latest' -Headers @{ 'User-Agent' = 'Vex-Installer' }
+if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) { throw 'Cargo est requis pour compiler depuis un clone local.' }
+if (-not $PSScriptRoot -or -not (Test-Path (Join-Path $PSScriptRoot 'Cargo.toml'))) { throw 'Utilisez install.ps1 depuis le depot clone.' }
+Push-Location $PSScriptRoot
+try {
+    & cargo build --release --locked --bins
+    if ($LASTEXITCODE -ne 0) { throw 'La compilation locale a echoue.' }
     foreach ($name in $names) {
-        $assets = @($release.assets | Where-Object { $_.name -eq $name })
-        if ($assets.Count -ne 1) { throw "La derniere release ne contient pas exactement un $name." }
-        $asset = $assets[0]
-        if ($asset.digest -notmatch '^sha256:([a-fA-F0-9]{64})$') { throw "Empreinte SHA-256 absente pour $name ; installation interrompue." }
-        $expected = $Matches[1]
-        $tempExe = Join-Path $binDir ('vex-' + [guid]::NewGuid().ToString('N') + '.tmp')
-        try {
-            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tempExe -UseBasicParsing
-            if ((Get-FileHash -LiteralPath $tempExe -Algorithm SHA256).Hash -ne $expected) { throw "Empreinte SHA-256 de $name incorrecte." }
-            Move-Item -LiteralPath $tempExe -Destination (Join-Path $binDir $name) -Force
-        } finally {
-            if (Test-Path -LiteralPath $tempExe) { Remove-Item -LiteralPath $tempExe -Force }
-        }
+        if ($name -eq 'vex_studio.ico') { $source = Join-Path $PSScriptRoot 'assets\vex_studio.ico' }
+        else { $source = Join-Path $PSScriptRoot ("target\release\" + $name) }
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Binaire absent : $source" }
+        Copy-Item -LiteralPath $source -Destination (Join-Path $binDir $name) -Force
     }
-}
+} finally { Pop-Location }
 $studio = Join-Path $binDir 'vex_studio.exe'
 $icon = Join-Path $binDir 'vex_studio.ico'
 $classes = 'HKCU:\Software\Classes'

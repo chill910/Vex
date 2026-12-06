@@ -4,7 +4,7 @@ Vex permet d'écrire une petite interface Windows avec des mots-clés anglais et
 
 ## 1. Installer et ouvrir Studio
 
-Suivez l'installation Windows dans le [README](README.md). Une archive extraite ne se met pas à jour avec `git pull` ; un clone sur la bonne branche le permet. La prérelease existante peut être plus ancienne que ce guide.
+Suivez l'installation Windows dans le [README](README.md). Un clone sur la bonne branche peut être mis à jour avec `git pull`.
 
 Dans Vex Studio, choisissez **Nouveau**, puis une fenêtre complète dans la bibliothèque. Le champ de recherche filtre les modèles ; sélectionnez-en un pour voir son aperçu et son contexte. Cliquez sur **Insérer le modèle** ou double-cliquez. Un projet complet ne s'insère que dans un document vide ; un fragment s'insère sur une ligne vide ou remplace la sélection. Adaptez les noms et l'indentation au programme.
 

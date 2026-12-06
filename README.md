@@ -1,39 +1,42 @@
 # Vex
 
-Vex est un langage à indentation pour créer des applications graphiques Windows natives. Le compilateur Rust, sans dépendance Cargo, vérifie un fichier `.vx`, génère du C Win32 et appelle un compilateur C. Vex Studio est son éditeur Windows. Le langage est en évolution : la [référence](REFERENCE_VEX.md) décrit la syntaxe réellement acceptée par cette branche, sans présenter comme disponibles les fonctionnalités encore absentes.
+Vex est un langage à indentation pour créer des applications graphiques Windows natives. Il comprend un compilateur écrit en Rust sans dépendance Cargo et **Vex Studio**, un éditeur Windows avec une bibliothèque de modèles.
 
-## Installation depuis l'archive Windows
+Le compilateur vérifie les fichiers `.vx`, génère du C Win32 et produit un exécutable avec un compilateur C. Le langage évolue : la [référence Vex](REFERENCE_VEX.md) décrit les constructions actuellement prises en charge.
 
-1. Connectez-vous à GitHub avec un compte ayant accès au dépôt privé et ouvrez les [releases](https://github.com/chill910/Vex/releases).
-2. Téléchargez `Vex-Windows.zip`, extrayez-le entièrement, ouvrez le dossier `Vex` extrait et lancez **Installer Vex.cmd**.
-3. Ouvrez **Vex Studio** depuis le Bureau ou le menu Démarrer. Le paquet contient les deux exécutables, leur icône, les exemples et une distribution tierce de TinyCC.
+## Installer depuis le code source
 
-L'installation utilise `%LOCALAPPDATA%\Vex`, ajoute son dossier `bin` au PATH utilisateur et configure l'association `.vx` sans droits administrateur. Si une autre application reste choisie par défaut, sélectionnez Vex Studio dans les paramètres Windows. Les exemples déjà présents dans le dossier d'installation ne sont pas écrasés. Après une modification du PATH, une nouvelle console peut être nécessaire.
-
-La release `v0.1.0-preview.1` est une préversion construite depuis un commit antérieur : elle ne contient pas nécessairement les changements récents de cette branche. Le script `install.ps1` sans option télécharge la **dernière release stable** via l'API GitHub et exige un accès anonyme ; il ne constitue donc pas la méthode adaptée à une préversion d'un dépôt privé. Utilisez l'archive téléchargée avec votre compte ou l'installation depuis un clone.
-
-## Construire et installer depuis les sources
-
-Sur Windows, installez Git et Rust/Cargo, puis dans PowerShell :
+Sur Windows, installez Git, Rust et Cargo, puis ouvrez PowerShell :
 
 ```powershell
-git clone --branch arena/9d14dd28-vex https://github.com/chill910/Vex.git
+git clone https://github.com/chill910/Vex.git
 Set-Location Vex
 cargo test --locked
-cargo build --release --locked --bins
 .\install.ps1 -Local
 ```
 
-`-Local` construit les deux exécutables et les installe dans le profil utilisateur. S'il ne trouve aucun compilateur C, l'installateur tente de télécharger TCC : l'archive tierce est vérifiée par SHA-256 et son téléchargement nécessite un accès réseau. `install.ps1 -CompilerOnly` n'installe que TCC. `install.ps1 -Bundle <dossier>` installe depuis un paquet déjà extrait et contenant les exécutables, TCC et les exemples.
+Un compte GitHub autorisé est nécessaire tant que le dépôt est privé. Le script compile Vex et Studio puis les installe pour l'utilisateur courant dans `%LOCALAPPDATA%\Vex\bin`. Il ajoute ce dossier au PATH utilisateur, crée des raccourcis et configure l'association `.vx`. Si Windows conserve une autre application par défaut, choisissez Vex Studio dans les paramètres. Une nouvelle console peut être nécessaire pour prendre en compte le PATH.
 
-Pour mettre à jour **un clone Git** de cette branche, fermez d'abord Studio, puis exécutez depuis le dossier du dépôt :
+Pour construire sans installer :
+
+```powershell
+cargo build --release --locked --bins
+.\target\release\vex.exe version
+.\target\release\vex_studio.exe
+```
+
+Pour compiler les programmes Vex, il faut aussi un compilateur C Windows. Vex cherche TCC dans `%LOCALAPPDATA%\Vex\tcc`, puis `tcc`, `zig`, `gcc` ou `cl` dans le PATH. Si aucun n'est disponible, l'installation tente de télécharger TinyCC : l'archive tierce est vérifiée par SHA-256 et nécessite un accès réseau. `install.ps1 -CompilerOnly` installe seulement TinyCC. GCC et Zig utilisent les options `-Os -s -Wl,--subsystem,windows` ; TCC et MSVC utilisent leurs propres options.
+
+## Mettre à jour
+
+Depuis votre clone Git, fermez Studio puis exécutez :
 
 ```powershell
 git pull --ff-only
 if ($LASTEXITCODE -eq 0) { .\install.ps1 -Local }
 ```
 
-Ne forcez pas la mise à jour si Git signale des modifications locales ou un historique divergent. Un dossier extrait d'un ZIP n'est pas un clone Git : téléchargez une nouvelle archive ou utilisez un clone. La branche de développement n'est pas automatiquement fusionnée dans `main`.
+En cas de modifications locales ou d'historique divergent, examinez le message Git avant de continuer. La commande met à jour la branche actuellement extraite dans votre clone.
 
 ## Premier programme
 
@@ -47,7 +50,7 @@ window "Bonjour" size 400x200 light
         popup "Bonjour" "Bonjour, {username} !"
 ```
 
-Après installation, dans PowerShell ouvert à la racine du dépôt :
+Depuis la racine du dépôt, après installation :
 
 ```powershell
 vex check .\examples\bonjour.vx
@@ -55,30 +58,25 @@ vex build .\examples\bonjour.vx
 .\examples\bonjour.exe
 ```
 
-`vex check` analyse le programme sans compiler le C. `vex build` écrit l'exécutable à côté de la source ; `vex run` compile un exécutable temporaire, le lance, attend sa fermeture et le supprime. `vex version` affiche la version. Depuis un clone non installé, remplacez `vex` par `.\target\release\vex.exe`.
-
-Le compilateur cherche d'abord `%LOCALAPPDATA%\Vex\tcc\tcc.exe`, puis `tcc`, `zig`, `gcc` ou `cl` dans le PATH. GCC et Zig utilisent `-Os -s -Wl,--subsystem,windows`, TCC utilise `-mwindows` et MSVC ses propres options. `build.rs` intègre l'icône de Studio sans `rc.exe` ni `windres` ; une chaîne Windows fonctionnelle et son éditeur de liens restent nécessaires.
+`vex check` vérifie le programme sans compiler le C. `vex build` écrit l'exécutable à côté de la source. `vex run` compile et lance un exécutable temporaire, puis le supprime après sa fermeture. `vex version` affiche la version. Sans installation, utilisez `.\target\release\vex.exe` à la place de `vex`.
 
 ## Vex Studio
 
-La bibliothèque regroupe les constructions disponibles et plusieurs projets complets. Recherchez un terme, sélectionnez un modèle pour voir son contexte et son code, puis utilisez **Insérer le modèle** ou le double-clic. Placez le curseur sur une ligne vide ou sélectionnez le texte à remplacer ; adaptez les noms du modèle à votre projet. Un projet complet s'insère uniquement dans un document vide. Les modèles sont vérifiés par les tests du compilateur.
+Ouvrez Studio depuis un raccourci ou avec `vex_studio`. Recherchez un modèle dans la bibliothèque et sélectionnez-le pour voir son aperçu et son contexte. Cliquez sur **Insérer le modèle** ou double-cliquez : un fragment s'insère sur une ligne vide ou remplace une sélection ; un projet complet exige un document vide. Adaptez les noms et l'indentation à votre programme.
 
-L'éditeur ouvre les fichiers UTF-8, signale les modifications et affiche les messages de vérification et compilation dans la sortie. **Ctrl+S** enregistre, **Ctrl+O** ouvre, **Ctrl+N** crée, **Ctrl+B** compile, **F5** lance et **Ctrl+A** sélectionne le texte. Utilisez des espaces pour l’indentation. Les commandes de vérification, compilation et lancement enregistrent d'abord le fichier. Le bouton **Associer les fichiers .vx** répare l'association du profil utilisateur.
+Les boutons **Vérifier**, **Compiler** et **Lancer** enregistrent d'abord le document et affichent les messages dans la sortie. L'éditeur indique les modifications non enregistrées. Raccourcis : Ctrl+S pour enregistrer, Ctrl+O pour ouvrir, Ctrl+N pour créer, Ctrl+B pour compiler, F5 pour lancer et Ctrl+A pour tout sélectionner. L'indentation se fait avec des espaces.
 
-Les champs du langage généré utilisent actuellement des API Windows ANSI : l'affichage de caractères non ASCII dépend de la page de codes. Le compilateur ne propose pas encore de `canvas`, de fonctions `task`, de collections générales, de JSON ou de HTTP. Les listes de la bibliothèque Vex sont des contrôles graphiques, pas des listes de données générales.
+## Apprendre et utiliser une IA
 
-## Documentation et exemples
+- [Guide d'apprentissage](GUIDE_APPRENTISSAGE.md) : prise en main et dépannage.
+- [Référence Vex](REFERENCE_VEX.md) : contrôles, styles, événements, expressions, actions et fichiers.
+- [Skill pour assistants IA](UTILISER_SKILL_IA.md) : utilisation avec des clients compatibles Claude, Gemini et d'autres assistants.
+- [Démonstration vidéo](video_tutoriel/script_et_demo.md) et fichiers dans `examples/`.
 
-- [Guide d'apprentissage](GUIDE_APPRENTISSAGE.md) : premiers pas, Studio et dépannage.
-- [Référence Vex](REFERENCE_VEX.md) : grammaire, styles, événements, actions et comportement des fichiers.
-- [Démonstration vidéo](video_tutoriel/script_et_demo.md) : déroulé et commandes.
-- `examples/` : `bonjour.vx`, `texte_dynamique.vx`, `carte_stylisee.vx`, `notes.vx`, `raccourcis.vx`, `task_manager.vx` et autres exemples.
-- [Skill Vex pour assistants IA](.agents/skills/vex/SKILL.md) : instructions réutilisables ; copies également disponibles pour les clients compatibles avec `.claude/skills` et `.gemini/skills`.
+Les applications générées utilisent actuellement des API Windows ANSI : l'affichage des caractères non ASCII dépend de la page de codes. Les fonctions `task`, les listes générales, JSON, HTTP et canvas ne sont pas encore implémentés ; les listes disponibles sont des contrôles graphiques.
 
-## Sécurité, signature et publication
+## Tests et sécurité
 
-Une alerte antivirus ou SmartScreen ne prouve ni un faux positif ni une infection. Ne désactivez pas la protection et ne créez pas d'exclusion automatiquement. Consultez l'historique de protection, conservez le message et comparez avec une fenêtre minimale ; la cause de l'erreur `STATUS_INSUFFICIENT_RESOURCES` signalée précédemment n'est pas établie.
+`cargo test --locked` vérifie notamment les modèles de Studio et les exemples de la documentation. Le workflow de tests Windows compile les exemples et vérifie l'installation locale, les contrôles, les raccourcis, les styles et Studio.
 
-`vex sign fichier.exe` et `build.ps1 -Sign` utilisent un certificat de signature valide déjà présent avec sa clé privée dans `Cert:\CurrentUser\My` : exactement un certificat est requis et l'horodatage contacte un service externe. L'installation ne crée pas d'autorité racine ni ne la rend fiable. Une signature ne garantit pas l'absence d'alertes ou une réputation SmartScreen suffisante.
-
-`.github/workflows/release.yml` construit et publie les exécutables et `Vex-Windows.zip` lors d'un tag `v*`. La signature de publication n'est effectuée que si les deux secrets de signature du dépôt sont configurés ; sinon la release est non signée. `package_release.ps1` télécharge TCC et vérifie son empreinte avant d'assembler l'archive. Les tests Windows vérifient la compilation, l'installation, les ressources d'icône, l'association, les contrôles, la bibliothèque Studio et une compilation avec le TCC de l'archive.
+Une alerte antivirus ou SmartScreen ne prouve ni un faux positif ni une infection. Ne désactivez pas la protection : consultez l'historique de protection et conservez le message. `vex sign fichier.exe` ou `build.ps1 -Sign` peuvent signer un exécutable sous Windows si exactement un certificat de signature valide avec clé privée est disponible dans `Cert:\CurrentUser\My`. La signature utilise un serveur d'horodatage externe ; elle ne garantit pas l'absence d'alertes ni une réputation SmartScreen suffisante.

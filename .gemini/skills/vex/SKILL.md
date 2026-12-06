@@ -9,7 +9,7 @@ Utiliser ce skill lorsque la demande concerne une source `.vx`, Vex Studio ou le
 
 ## Avant d'écrire
 
-1. Lire `README.md` et `REFERENCE_VEX.md` du dépôt actif. La version installée peut être plus ancienne que le dépôt ; vérifier `vex version` et, si possible, les sources correspondantes. Ne pas supposer que la prérelease contient les changements de cette branche.
+1. Lire `README.md` et `REFERENCE_VEX.md` du dépôt actif. La version installée peut être plus ancienne que le dépôt ; vérifier `vex version` et, si possible, les sources correspondantes.
 2. Chercher un exemple proche dans `examples/` ou un modèle dans `src/studio_library.rs`. Pour un doute, vérifier le parseur et le générateur dans `src/main.rs` et `src/expressions.rs`.
 3. Fournir un fichier complet, indiquer son chemin exact et respecter l'indentation. Une fenêtre unique commence par `window "..." size 400x200 light` ou `dark`. Déclarer les contrôles à son niveau et les actions sous un bouton ou événement.
 4. Ne pas inventer d'instructions : les fonctions `task`, les listes générales, `for`, JSON, HTTP et canvas ne sont pas implémentés dans cette branche. Expliquer honnêtement lorsqu'une demande les nécessite et proposer une solution compatible seulement si elle répond réellement au besoin.
