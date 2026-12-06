@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 public static class StylesTest {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, IntPtr text);
     [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr hwnd, IntPtr rect, IntPtr region, uint flags);
     [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hwnd);
@@ -25,7 +26,7 @@ try {
     if (-not $p.WaitForInputIdle(15000)) { throw 'Application non disponible.' }
     $p.Refresh()
     $parent = $p.MainWindowHandle
-    $panel = [StylesTest]::FindWindowExW($parent, [IntPtr]::Zero, 'STATIC', [IntPtr]::Zero)
+    $panel = [StylesTest]::GetDlgItem($parent, 100)
     if ($panel -eq [IntPtr]::Zero) { throw 'Panneau absent.' }
     $list = [StylesTest]::FindWindowExW($parent, [IntPtr]::Zero, 'LISTBOX', [IntPtr]::Zero)
     if ($list -eq [IntPtr]::Zero -or [StylesTest]::SendMessageW($list, 0x018B, [IntPtr]::Zero, [IntPtr]::Zero).ToInt64() -ne 1) { throw 'Ajout dans la liste incorrect.' }
