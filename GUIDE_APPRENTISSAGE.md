@@ -116,3 +116,9 @@ Dans un clone Windows avec Rust installé, exécutez `.\install.ps1 -Local`, pui
 Le bouton Environnement vérifie les fichiers disponibles ; Installer TCC demande une confirmation avant le téléchargement. Si `vex.exe` lui-même manque, lancez l'installateur. Les fonctions du langage absentes ne deviennent pas disponibles dans l'éditeur : consultez les limites du README.
 
 La signature est une opération facultative : `vex sign .\examples\mon_app.exe` exige un certificat de signature valide déjà installé dans le magasin personnel de l'utilisateur. L'installation ne crée pas de certificat racine de confiance. Une signature ne garantit ni une réputation SmartScreen suffisante, ni l'absence d'une alerte antivirus.
+
+## 12. Textes et contrôles dynamiques
+
+`examples/texte_dynamique.vx` nomme un texte `message` et un bouton `modifier`. Un clic modifie leurs libellés, celui du champ et celui de la barre d'état, puis masque et désactive certains contrôles. Le bouton Réinitialiser les réaffiche et les réactive. `text "Bonjour" at 20, 20` et `button "OK" at 20, 60` restent valides quand aucun nom n'est nécessaire.
+
+Un bloc `after 500 ms` fonctionne comme un événement à exécution unique. Une modification de champ par `set text of` peut déclencher `on change` : ne modifiez pas le même champ dans ce gestionnaire sans prévoir une condition d'arrêt.

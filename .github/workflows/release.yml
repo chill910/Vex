@@ -17,7 +17,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --release --locked --bins
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($source in @('examples/task_manager.vx', 'examples/compteur.vx', 'examples/conditions.vx', 'examples/notes.vx', 'video_tutoriel/demo_video.vx')) {
+          foreach ($source in @('examples/task_manager.vx', 'examples/compteur.vx', 'examples/conditions.vx', 'examples/notes.vx', 'examples/texte_dynamique.vx', 'video_tutoriel/demo_video.vx')) {
             & .\target\release\vex.exe check $source
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }

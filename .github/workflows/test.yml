@@ -21,10 +21,27 @@ jobs:
       - name: Compiler les applications exemples
         shell: pwsh
         run: |
-          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx')) {
+          foreach ($source in @('examples/task_manager.vx', 'examples/notes.vx', 'examples/conditions.vx', 'examples/texte_dynamique.vx')) {
             & .\target\release\vex.exe build $source
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             if (-not (Test-Path ([IO.Path]::ChangeExtension($source, '.exe')))) { throw "Exécutable absent : $source" }
+          }
+      - name: Vérifier les contrôles dynamiques
+        shell: pwsh
+        run: .\tests\smoke_controles.ps1 -Executable .\examples\texte_dynamique.exe
+      - name: Démarrer le gestionnaire de tâches
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath .\examples\task_manager.exe -PassThru
+          try {
+            if (-not $p.WaitForInputIdle(15000)) { throw 'La fenêtre ne répond pas.' }
+            $p.Refresh()
+            if ($p.HasExited -or $p.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Le gestionnaire ne démarre pas.' }
+          } finally {
+            if (-not $p.HasExited) {
+              [void]$p.CloseMainWindow()
+              if (-not $p.WaitForExit(3000)) { $p.Kill(); $p.WaitForExit() }
+            }
           }
       - name: Installer localement et démarrer Vex Studio
         shell: pwsh

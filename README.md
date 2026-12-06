@@ -110,6 +110,23 @@ window "My App" size 400x200 light
 
 Une fenêtre unique est acceptée ; les contrôles partagent la même indentation en espaces. `text` (ou `label`), `input`, `textarea`, `button`, `checkbox`, `dropdown`, `list` et `status` créent des contrôles. Les actions d'un bouton, de `on start`, de `on close` et de `every N seconds` sont indentées sous leur déclaration. Les actions disponibles sont `popup`, `clear input nom`, `set text of status to "message"` et `close` (interdit dans `on close`). Les chaînes de popup et de statut peuvent interpoler des champs `input` avec `{nom}`. Les échappements sont `\n`, `\t`, `\"` et `\\` ; `#` introduit un commentaire.
 
+## Contrôles dynamiques
+
+Un `text` ou un `button` peut recevoir un nom afin de changer son texte ou son état. Les formes sans nom restent valides :
+
+```vex
+window "Exemple" size 400x200 light
+    text message "En attente" at 20, 20
+    button action "Actualiser" at 20, 60
+        set text of message to "Bonjour"
+        hide action
+    status "Pret" at bottom
+```
+
+`set text of nom to "texte"` fonctionne pour les textes et boutons nommés, les champs `input` et `textarea`, et la barre `status`. L'interpolation des variables et champs est disponible. `show nom`, `hide nom`, `enable nom` et `disable nom` fonctionnent sur les contrôles nommés et `status`. Les noms doivent être uniques ; `status` est réservé à la barre d'état. Définir le texte d'un champ déclenche son éventuel `on change` : évitez de réécrire ce même champ dans son gestionnaire, ce qui peut provoquer une récursion.
+
+`after N ms` exécute son bloc une fois après N millisecondes (de 1 à 32767), contrairement à `every N seconds` qui se répète. Windows limite la précision des minuteurs. Un exemple complet figure dans `examples/texte_dynamique.vx`.
+
 ## Variables et expressions
 
 Une déclaration `set` au niveau de la fenêtre crée une variable globale à l'application ; elle est initialisée dans l'ordre des déclarations, avant le démarrage. Une affectation `set` dans un bouton ou un événement modifie cette variable. Le type est fixé par son expression initiale : nombre à virgule flottante, texte ou booléen (`true`/`false`). Un nom ne peut pas être partagé avec un contrôle. L'analyse vérifie les types et rejette les références inconnues.
