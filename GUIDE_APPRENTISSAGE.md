@@ -1,124 +1,65 @@
-# Découvrir le prototype Vex
+# Apprendre Vex
 
-## 1. Préparer les outils
+Vex permet d'écrire une petite interface Windows avec des mots-clés anglais et une structure indentée. Ce guide accompagne l'état actuel du dépôt ; la [référence](REFERENCE_VEX.md) détaille toutes les constructions reconnues et les restrictions de chaque contrôle.
 
-Installez Rust et un compilateur C Windows compatible. Compilez le compilateur avec `cargo build --release`. Vérifiez le fichier d'exemple avec `target\release\vex.exe check examples\bonjour.vx`, puis produisez l'application avec `target\release\vex.exe build examples\bonjour.vx`.
+## 1. Installer et ouvrir Studio
 
-## 2. Construire une fenêtre
+Suivez l'installation Windows dans le [README](README.md). Une archive extraite ne se met pas à jour avec `git pull` ; un clone sur la bonne branche le permet. La prérelease existante peut être plus ancienne que ce guide.
 
-`window` signifie « fenêtre ». Il prend un titre, `size` suivi d'une largeur et d'une hauteur séparées par `x`, puis `light` ou `dark`. Indentez les contrôles avec des espaces. `text` affiche un texte ; `at` introduit les coordonnées horizontale et verticale. La taille indiquée est celle de la fenêtre extérieure, pas de sa zone cliente.
+Dans Vex Studio, choisissez **Nouveau**, puis une fenêtre complète dans la bibliothèque. Le champ de recherche filtre les modèles ; sélectionnez-en un pour voir son aperçu et son contexte. Cliquez sur **Insérer le modèle** ou double-cliquez. Un projet complet ne s'insère que dans un document vide ; un fragment s'insère sur une ligne vide ou remplace la sélection. Adaptez les noms et l'indentation au programme.
 
-## 3. Lire et utiliser du texte
+Enregistrez en `.vx` avec **Enregistrer** ou Ctrl+S. **Vérifier** détecte les erreurs de syntaxe et de types, **Compiler** crée un `.exe` à côté de la source et **Lancer** construit puis exécute temporairement. Ces commandes enregistrent d'abord le document. Les messages apparaissent dans la zone de sortie ; l'indicateur de modification signale les changements non enregistrés. Ctrl+O ouvre, Ctrl+N crée, Ctrl+B compile, F5 lance et Ctrl+A sélectionne tout.
 
-`input` déclare un champ nommé, son indication initiale, sa position et sa largeur (`width`). `button` crée un bouton. Une instruction `popup` indentée sous celui-ci affiche une boîte de dialogue quand on clique. Dans son titre ou son message, `{nom}` insère le texte actuel du champ nommé. Les noms doivent être uniques et composés de lettres ASCII, chiffres et traits de soulignement ; le premier caractère ne peut pas être un chiffre.
+## 2. Créer une fenêtre
 
-## 4. Imports
-
-Une ligne `import "autre.vx"` à la racine inclut un fichier relatif au fichier qui importe. Les inclusions répétées ne sont traitées qu'une fois, et les cycles sont signalés. Le résultat doit toujours contenir une seule fenêtre. Les fonctions et modules indépendants ne sont pas encore disponibles.
-
-## Exercice corrigé
-
-Créez un champ `prenom` et affichez-le au clic :
+Fichier `examples/bonjour.vx` :
 
 ```vex
-window "Exercice" size 400x200 light
-    input prenom "Prenom" at 20, 20 width 200
-    button "Afficher" at 240, 20
-        popup "Message" "Bonjour {prenom}"
+window "Bonjour" size 400x200 light
+    text "Comment vous appelez-vous ?" at 20, 20
+    input username "Votre nom" at 20, 55 width 220
+    button "Saluer" at 250, 55
+        popup "Bonjour" "Bonjour, {username} !"
 ```
 
-Modifiez le texte du champ et cliquez à nouveau : la valeur affichée est lue au moment du clic. Pour les limites actuelles, notamment l'absence de listes et d'opérations de fichiers générales, consultez le README.
+La fenêtre est la racine. Ses contrôles sont indentés de quatre espaces ; l'action est indentée sous le bouton. `{username}` est remplacé par le texte courant du champ dans le message. Les noms doivent être uniques et constitués de lettres ASCII, chiffres ou `_`, sans commencer par un chiffre.
 
-## 5. Contrôles et événements disponibles
+## 3. Modifier l'interface et compter
 
-Le fichier `examples/controles.vx` montre `checkbox`, `dropdown`, `list` et `status`. La case et la liste déroulante sont affichées et réagissent à la souris ; ces contrôles peuvent être utilisés par les actions spécialisées de l’exemple de tâches, mais ne fournissent pas encore de variables générales. `on start` s'exécute après la création des contrôles, `every 30 seconds` déclenche une action périodique et `on close` s'exécute avant la fermeture. Dans ces blocs ou dans un bouton, `clear input nom` vide un champ et `set text of status to "texte"` change la barre d'état. Les interpolations de ces textes sont limitées aux champs `input`.
+Fichier `examples/compteur.vx` :
 
-## 6. Exemple de tâches et sauvegarde
-
-`examples/task_manager.vx` montre une application simple. Saisissez une tâche, choisissez une priorité et cliquez sur Ajouter. Sélectionnez une ligne puis cliquez sur Supprimer : une confirmation apparaît. Sauvegarder écrit `taskflow.txt` dans le répertoire courant, Recharger lit ce fichier, et le démarrage le recharge s'il existe. Lorsque la case est cochée, les boutons Ajouter et Supprimer déclenchent aussi une sauvegarde. Le fichier est écrasé directement ; sauvegardez-le séparément si son contenu est important.
-
-Les instructions spécialisées `add input ... with dropdown ... to list ...`, `remove selected from list ... confirmed`, `save list ... to ...` et `load list ... from ...` manipulent les contrôles de cet exemple. Elles ne sont pas des listes ou des opérations de fichiers générales. Les fonctions, la boucle `for` et les enregistrements restent indisponibles.
-
-## 7. Variables et expressions
-
-Une déclaration à l'indentation de la fenêtre, par exemple `set count = 0`, crée une variable globale. Dans un bouton, `set count = count + 1` la modifie. Le type est déterminé à la déclaration : nombre, texte ou booléen. Les opérateurs arithmétiques et logiques sont décrits dans le README ; les variables peuvent être interpolées dans une action `popup` ou de statut. Ouvrez `examples/compteur.vx`, compilez-le, puis cliquez sur Ajouter : la valeur est conservée entre les clics.
-
-**Exercice corrigé :** modifier `set count = count + 1` en `set count = count + 2`. Chaque clic augmente alors le nombre de deux. Une affectation de texte à `count` est refusée car son type est numérique.
-
-## 8. Conditions, répétitions et fichiers texte
-
-Ouvrez `examples/conditions.vx` et observez les blocs indentés. `if` exécute son bloc lorsque sa condition est vraie ; les blocs `else if` puis `else` sont facultatifs. `while` répète son bloc tant que sa condition reste vraie. `repeat 3 times` exécute son bloc trois fois. Évitez les boucles trop longues dans une interface : elles empêchent Windows de traiter les messages.
-
-Pour écrire une variable texte, utilisez `save "message.txt" with message` ; pour ajouter du texte, utilisez `append "message.txt" with " suite"`. Le fichier est situé dans le répertoire courant. Les actions n'ajoutent pas de saut de ligne automatiquement et l'écriture n'est pas atomique. La lecture générale n'est pas encore prise en charge.
-
-**Exercice corrigé :** dans `examples/conditions.vx`, remplacez `repeat 3 times` par `repeat 2 times`. Le compteur augmente alors de deux à chaque clic, jusqu'à la remise à zéro prévue par l'exemple.
-
-## 9. Notes, dialogues et lancement avec PowerShell
-
-Compilez `examples/notes.vx`, puis lancez `./examples/notes.exe`. Le bouton Ouvrir utilise un dialogue natif pour charger un texte dans la zone multiligne ; Enregistrer ouvre un dialogue de sauvegarde. Une modification actualise la barre d'état grâce à `on change notes`. Ce petit éditeur ne détecte pas les modifications non enregistrées avant de fermer ou de charger un autre fichier. Il utilise la page de codes ANSI Windows et accepte au plus 1 Mio ; conservez une copie de vos données importantes.
-
-Pour un chemin calculé dans PowerShell, construisez-le avec `Join-Path` et utilisez l'opérateur d'appel :
-
-```powershell
-$exe = Join-Path $env:TEMP 'vex_test\task_manager.exe'
-& $exe
+```vex
+window "Compteur" size 420x220 light
+    set count = 0
+    set enabled = true
+    set label = "Valeur"
+    text "Cliquez pour augmenter le compteur." at 20, 20
+    button "Ajouter" at 20, 60
+        set count = count + 1
+        set enabled = count < 10 and true
+        set text of status to "{label} : {count}, actif : {enabled}"
+    button "Remettre" at 150, 60
+        set count = 0
+        set text of status to "{label} : {count}"
+    status "Pret" at bottom
 ```
 
-La commande seule `$env:TEMP\vex_test\task_manager.exe` n'est pas une invocation valide. Voir le README pour créer le dossier et compiler l'exemple dans ce chemin.
+Les variables sont déclarées au niveau de la fenêtre et gardent leur type. Dans les actions acceptant l'interpolation, on peut afficher aussi bien des variables que des champs. Une chaîne de déclaration n'est pas interpolée. Pour modifier un texte ou bouton, donnez-lui un nom ; les exemples `texte_dynamique.vx` et `carte_stylisee.vx` montrent aussi visibilité, activation, styles et panneaux.
 
-## 10. Dépanner la compilation et le lancement sous Windows
+## 4. Poursuivre
 
-Les messages suivants correspondent à des étapes différentes :
+- `examples/conditions.vx` : conditions et boucles. Attention : une boucle longue bloque l'interface.
+- `examples/notes.vx` : zone multiligne et dialogues d'ouverture et d'enregistrement.
+- `examples/task_manager.vx` : liste graphique, sélection et sauvegarde.
+- `examples/raccourcis.vx` : touches, déplacements, collisions et bip.
+- `examples/carte_stylisee.vx` : police, couleurs, bordure et panneau.
 
-- **`Permission denied` pendant `vex build`** : le compilateur n'a pas pu écrire le fichier de sortie. Un exécutable déjà ouvert ou un problème de droits peuvent en être la cause. Fermez d'abord l'application, puis réessayez. Un dossier temporaire neuf permet de vérifier si le problème concerne le fichier de sortie initial.
-- **`CommandNotFoundException` au lancement** : vérifiez le chemin avec `Test-Path` et lancez un chemin construit avec `&`, comme dans la section précédente.
-- **`Ressources système insuffisantes pour terminer le service demandé` au lancement** : Windows a refusé de démarrer l'exécutable. Ce message seul ne permet pas de déterminer si la cause vient de Windows, de la sécurité, de l'exécutable généré ou de la chaîne de compilation. Une compilation qui affiche une taille ne prouve pas que le programme pourra être exécuté ; 11 Ko n'indique pas non plus, à lui seul, une erreur.
+Pour un assistant IA, consultez les instructions d'installation et d'utilisation du [skill Vex](UTILISER_SKILL_IA.md). Demandez-lui un fichier complet et la commande de vérification, puis vérifiez et testez vous-même le résultat.
 
-### Reproduire dans un dossier neuf
+## 5. En cas de problème
 
-Depuis la racine du dépôt dans PowerShell, avec `target\release\vex.exe` déjà disponible :
-
-```powershell
-$dir = Join-Path $env:TEMP ('vex_diag_' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $dir | Out-Null
-Copy-Item .\examples\task_manager.vx $dir
-$source = Join-Path $dir 'task_manager.vx'
-$exe = Join-Path $dir 'task_manager.exe'
-& .\target\release\vex.exe build $source
-if ($LASTEXITCODE -ne 0) { throw 'La compilation a échoué.' }
-Get-Item -LiteralPath $exe | Select-Object FullName, Length, LastWriteTime
-& $exe
-```
-
-### Comparer avec une fenêtre minimale
-
-Dans la même session PowerShell et le même dossier, compilez ce programme avec **le même** `vex.exe`. L'encodage ASCII convient ici car le texte est volontairement composé de caractères ASCII ; il évite aussi l'ajout d'une marque d'ordre des octets par certaines versions de PowerShell.
-
-```powershell
-$mini = Join-Path $dir 'mini.vx'
-@'
-window "Test" size 300x150 light
-    text "Bonjour" at 20, 20
-'@ | Set-Content -LiteralPath $mini -Encoding Ascii
-& .\target\release\vex.exe build $mini
-if ($LASTEXITCODE -ne 0) { throw 'La compilation du test a échoué.' }
-$miniExe = Join-Path $dir 'mini.exe'
-Get-Item -LiteralPath $miniExe | Select-Object FullName, Length, LastWriteTime
-& $miniExe
-```
-
-Si les deux programmes échouent, notez les deux messages et vérifiez les ressources dans le Gestionnaire des tâches. Après avoir enregistré votre travail, un redémarrage peut aider à distinguer un problème temporaire. Consultez aussi l'Historique de protection de Sécurité Windows, sans désactiver la protection. Si seul le gestionnaire de tâches échoue, conservez les deux exécutables pour comparer la sortie du compilateur. Dans les deux cas, transmettez les messages exacts, la version de Windows et la sortie de `vex version` ; la cause ne peut pas être établie à partir du seul message d'erreur.
-
-## 11. Utiliser Vex Studio
-
-Dans un clone Windows avec Rust installé, exécutez `.\install.ps1 -Local`, puis ouvrez le raccourci **Vex Studio**. L'éditeur peut ouvrir et enregistrer des fichiers UTF-8. Son panneau latéral insère des modèles par double-clic ; Tab insère quatre espaces. Utilisez Vérifier, Compiler ou Lancer : le fichier est enregistré avant l'exécution et les messages apparaissent dans le journal en bas. La barre inférieure affiche la position du curseur et la présence des outils.
-
-Le bouton Environnement vérifie les fichiers disponibles ; Installer TCC demande une confirmation avant le téléchargement. Si `vex.exe` lui-même manque, lancez l'installateur. Les fonctions du langage absentes ne deviennent pas disponibles dans l'éditeur : consultez les limites du README.
-
-La signature est une opération facultative : `vex sign .\examples\mon_app.exe` exige un certificat de signature valide déjà installé dans le magasin personnel de l'utilisateur. L'installation ne crée pas de certificat racine de confiance. Une signature ne garantit ni une réputation SmartScreen suffisante, ni l'absence d'une alerte antivirus.
-
-## 12. Textes et contrôles dynamiques
-
-`examples/texte_dynamique.vx` nomme un texte `message` et un bouton `modifier`. Un clic modifie leurs libellés, celui du champ et celui de la barre d'état, puis masque et désactive certains contrôles. Le bouton Réinitialiser les réaffiche et les réactive. `text "Bonjour" at 20, 20` et `button "OK" at 20, 60` restent valides quand aucun nom n'est nécessaire.
-
-Un bloc `after 500 ms` fonctionne comme un événement à exécution unique. Une modification de champ par `set text of` peut déclencher `on change` : ne modifiez pas le même champ dans ce gestionnaire sans prévoir une condition d'arrêt.
+- **Erreur de syntaxe** : lisez le fichier et la ligne indiqués ; vérifiez indentation, guillemets, virgules et noms uniques. Les tabulations d'indentation sont interdites.
+- **Contrôle inconnu ou incompatible** : vérifiez son nom et son type ; tous les contrôles n'acceptent pas toutes les actions ni tous les styles.
+- **Compilateur C introuvable** : vérifiez l'environnement dans Studio ou lancez son bouton **Installer TCC**. Sur Windows, Vex tente aussi l'installation de TCC si aucun compilateur n'est trouvé ; cela nécessite le réseau.
+- **Accents incorrects** : les applications générées utilisent encore les API ANSI Windows ; le résultat dépend de la page de codes. Utilisez des libellés ASCII si nécessaire.
+- **Alerte de sécurité** : ne désactivez pas l'antivirus. Relevez le message et consultez l'historique de protection ; voir le README pour la signature et les alertes.

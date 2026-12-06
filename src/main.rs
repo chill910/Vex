@@ -951,6 +951,28 @@ fn main() -> ExitCode { match main_impl() { Ok(()) => ExitCode::SUCCESS, Err(e) 
 mod tests {
     use super::*;
     fn line(indent:usize,s:&str)->Line { Line { file: "test.vx".into(), number: 1, indent, words: tokens(s).unwrap() } }
+    #[test] fn exemples_documentation_et_skills_valides() {
+        let skill = include_str!("../.agents/skills/vex/SKILL.md");
+        assert_eq!(skill, include_str!("../.claude/skills/vex/SKILL.md"));
+        assert_eq!(skill, include_str!("../.gemini/skills/vex/SKILL.md"));
+        for (nom, doc) in [
+            ("README.md", include_str!("../README.md")),
+            ("GUIDE_APPRENTISSAGE.md", include_str!("../GUIDE_APPRENTISSAGE.md")),
+            ("SKILL.md", skill),
+        ] {
+            let mut sections = doc.split("```vex\n").skip(1);
+            while let Some(section) = sections.next() {
+                let code = section.split("```").next().expect("fin de bloc");
+                let lignes: Vec<Line> = code.lines().enumerate().filter_map(|(i, raw)| {
+                    let indent = raw.chars().take_while(|c| *c == ' ').count();
+                    let words = tokens(&raw[indent..]).expect("jetons Vex valides");
+                    if words.is_empty() { None } else { Some(Line { file: nom.into(), number: i + 1, indent, words }) }
+                }).collect();
+                let programme = parse(&lignes).unwrap_or_else(|e| panic!("{nom} : {e}"));
+                generate(&programme).unwrap_or_else(|e| panic!("{nom} : {e}"));
+            }
+        }
+    }
     #[test] fn exemple_valide() {
         let p = parse(&[line(0,"window \"App\" size 400x200 dark"), line(4,"input username \"Nom\" at 20, 55 width 220"),line(4,"button \"Bonjour\" at 250, 55"),line(8,"popup \"Salut\" \"Bonjour {username}\"")]).unwrap();
         assert!(generate(&p).unwrap().contains("GetWindowTextA(field_username"));
