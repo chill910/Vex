@@ -50,7 +50,7 @@ try {
     [void][InterfaceTest]::SendMessageW($canvas, 0x0201, [IntPtr]1, (Position $x $y))
     [void][InterfaceTest]::SendMessageW($canvas, 0x0202, [IntPtr]::Zero, (Position ($x+20) ($y+10)))
     $result = Texte $edit
-    if ($result -notmatch 'text titre "Ancien" at (?!20, 20)\d+, \d+ color red # commentaire' -or $result -notmatch 'popup "Titre" "Action intacte"') { throw 'Deplacement ou preservation des actions incorrect.' }
+    if ($result -notmatch 'text titre "Ancien" at (?!20, 20)\d+, \d+ color red # commentaire' -or $result -notmatch 'popup "Titre" "Action intacte"') { throw "Deplacement ou preservation des actions incorrect. Canvas: $($r.Right)x$($r.Bottom), scale=$scale, point=$x,$y. Source: $result" }
     [void][InterfaceTest]::Texte($texte, 0x000C, [IntPtr]::Zero, 'Nouveau')
     Clic $appliquer
     if ((Texte $edit) -notmatch 'text titre "Nouveau"') { throw 'Modification de texte incorrecte.' }
