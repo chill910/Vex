@@ -15,8 +15,9 @@ jobs:
         run: |
           cargo test --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo build --release --locked
+          cargo build --release --locked --bins
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path .\target\release\vex_studio.exe)) { throw "Vex Studio absent." }
       - name: Compiler les applications exemples
         shell: pwsh
         run: |

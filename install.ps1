@@ -1,4 +1,7 @@
-param([switch]$CompilerOnly)
+param(
+    [switch]$CompilerOnly,
+    [switch]$Local
+)
 $ErrorActionPreference = 'Stop'
 if (-not $env:LOCALAPPDATA) { throw 'LOCALAPPDATA est indisponible : Windows est requis.' }
 $root = Join-Path $env:LOCALAPPDATA 'Vex'
@@ -29,23 +32,58 @@ function Install-TinyCC {
     }
 }
 
-Install-TinyCC
-if ($CompilerOnly) { return }
-
-$release = Invoke-RestMethod -Uri 'https://api.github.com/repos/chill910/Vex/releases/latest' -Headers @{ 'User-Agent' = 'Vex-Installer' }
-$assets = @($release.assets | Where-Object { $_.name -eq 'vex.exe' })
-if ($assets.Count -ne 1) { throw 'La derniere release ne contient pas exactement un vex.exe.' }
-$asset = $assets[0]
-if ($asset.digest -notmatch '^sha256:([a-fA-F0-9]{64})$') { throw 'Empreinte SHA-256 absente pour vex.exe ; installation interrompue.' }
-$expected = $Matches[1]
+if ($CompilerOnly -and $Local) { throw 'Les options CompilerOnly et Local ne peuvent pas etre combinees.' }
+if ($CompilerOnly) { Install-TinyCC; return }
+$availableC = Test-Path -LiteralPath $tccExe -PathType Leaf
+foreach ($name in @('tcc', 'zig', 'gcc', 'cl')) {
+    if (Get-Command $name -CommandType Application -ErrorAction SilentlyContinue) { $availableC = $true; break }
+}
+if (-not $availableC) { Install-TinyCC }
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-$tempExe = Join-Path $binDir ('vex-' + [guid]::NewGuid().ToString('N') + '.tmp')
-try {
-    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tempExe -UseBasicParsing
-    if ((Get-FileHash -LiteralPath $tempExe -Algorithm SHA256).Hash -ne $expected) { throw 'Empreinte SHA-256 de vex.exe incorrecte.' }
-    Move-Item -LiteralPath $tempExe -Destination (Join-Path $binDir 'vex.exe') -Force
-} finally {
-    if (Test-Path -LiteralPath $tempExe) { Remove-Item -LiteralPath $tempExe -Force }
+$names = @('vex.exe', 'vex_studio.exe')
+if ($Local) {
+    if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) { throw 'Cargo est requis pour compiler depuis un clone local.' }
+    if (-not $PSScriptRoot -or -not (Test-Path (Join-Path $PSScriptRoot 'Cargo.toml'))) { throw 'Utilisez -Local depuis le fichier install.ps1 du depot clone.' }
+    Push-Location $PSScriptRoot
+    try {
+        & cargo build --release --locked --bins
+        if ($LASTEXITCODE -ne 0) { throw 'La compilation locale a echoue.' }
+        foreach ($name in $names) {
+            $source = Join-Path $PSScriptRoot ("target\release\" + $name)
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Binaire absent : $source" }
+            Copy-Item -LiteralPath $source -Destination (Join-Path $binDir $name) -Force
+        }
+    } finally { Pop-Location }
+} else {
+    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/chill910/Vex/releases/latest' -Headers @{ 'User-Agent' = 'Vex-Installer' }
+    foreach ($name in $names) {
+        $assets = @($release.assets | Where-Object { $_.name -eq $name })
+        if ($assets.Count -ne 1) { throw "La derniere release ne contient pas exactement un $name." }
+        $asset = $assets[0]
+        if ($asset.digest -notmatch '^sha256:([a-fA-F0-9]{64})$') { throw "Empreinte SHA-256 absente pour $name ; installation interrompue." }
+        $expected = $Matches[1]
+        $tempExe = Join-Path $binDir ('vex-' + [guid]::NewGuid().ToString('N') + '.tmp')
+        try {
+            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $tempExe -UseBasicParsing
+            if ((Get-FileHash -LiteralPath $tempExe -Algorithm SHA256).Hash -ne $expected) { throw "Empreinte SHA-256 de $name incorrecte." }
+            Move-Item -LiteralPath $tempExe -Destination (Join-Path $binDir $name) -Force
+        } finally {
+            if (Test-Path -LiteralPath $tempExe) { Remove-Item -LiteralPath $tempExe -Force }
+        }
+    }
+}
+$studio = Join-Path $binDir 'vex_studio.exe'
+$shell = New-Object -ComObject WScript.Shell
+$desktop = [Environment]::GetFolderPath('DesktopDirectory')
+$programs = [Environment]::GetFolderPath('Programs')
+foreach ($folder in @($desktop, $programs)) {
+    if ($folder -and (Test-Path -LiteralPath $folder -PathType Container)) {
+        $shortcut = $shell.CreateShortcut((Join-Path $folder 'Vex Studio.lnk'))
+        $shortcut.TargetPath = $studio
+        $shortcut.WorkingDirectory = $binDir
+        $shortcut.Description = 'Editeur de code Vex'
+        $shortcut.Save()
+    }
 }
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $entries = @($userPath -split ';' | Where-Object { $_ })
@@ -56,4 +94,4 @@ if (-not ($entries | Where-Object { $_.TrimEnd('\') -ieq $binDir.TrimEnd('\') })
 if (-not (($env:Path -split ';') | Where-Object { $_.TrimEnd('\') -ieq $binDir.TrimEnd('\') })) { $env:Path = "$binDir;$env:Path" }
 & (Join-Path $binDir 'vex.exe') version
 if ($LASTEXITCODE -ne 0) { throw 'La verification de vex.exe a echoue.' }
-Write-Host "Vex est installe dans $binDir."
+Write-Host "Vex et Vex Studio sont installes dans $binDir."

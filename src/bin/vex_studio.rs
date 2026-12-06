@@ -1,0 +1,320 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg(any(windows, test))]
+fn texte_editeur(source: &str) -> String {
+    source.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\n', "\r\n")
+}
+#[cfg(any(windows, test))]
+fn texte_fichier(source: &str) -> String { source.replace("\r\n", "\n") }
+#[cfg(test)]
+mod tests {
+    #[test] fn normalise_retours_et_bom() {
+        let text = super::texte_editeur("\u{feff}bonjour\nligne\r\nfin");
+        assert_eq!(text, "bonjour\r\nligne\r\nfin");
+        assert_eq!(super::texte_fichier(&text), "bonjour\nligne\nfin");
+    }
+    #[test] fn unicode_preserve() {
+        assert_eq!(super::texte_fichier(&super::texte_editeur("écrire ☀\n")), "écrire ☀\n");
+    }
+}
+
+#[cfg(not(windows))]
+fn main() { eprintln!("Vex Studio nécessite Windows."); }
+
+#[cfg(windows)]
+mod windows {
+    use std::cell::RefCell;
+    use std::env;
+    use std::fs;
+    use std::os::windows::process::CommandExt;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+    use std::ptr;
+    use std::sync::mpsc::{self, Receiver, Sender};
+    use std::thread;
+
+    type Handle = isize;
+    type Wparam = usize;
+    type Lparam = isize;
+    type Resultat = isize;
+    const WS_CHILD: u32 = 0x40000000;
+    const WS_VISIBLE: u32 = 0x10000000;
+    const WS_BORDER: u32 = 0x00800000;
+    const WS_VSCROLL: u32 = 0x00200000;
+    const ES_MULTILINE: u32 = 0x0004;
+    const ES_AUTOVSCROLL: u32 = 0x0040;
+    const ES_WANTRETURN: u32 = 0x1000;
+    const ES_READONLY: u32 = 0x0800;
+    const WM_COMMAND: u32 = 0x0111;
+    const WM_SIZE: u32 = 0x0005;
+    const WM_TIMER: u32 = 0x0113;
+    const WM_CLOSE: u32 = 0x0010;
+    const WM_DESTROY: u32 = 0x0002;
+    const WM_SETFONT: u32 = 0x0030;
+    const WM_GETDLGCODE: u32 = 0x0087;
+    const WM_CHAR: u32 = 0x0102;
+    const WM_KEYUP: u32 = 0x0101;
+    const EM_REPLACESEL: u32 = 0x00c2;
+    const EM_SETMODIFY: u32 = 0x00b9;
+    const EM_GETMODIFY: u32 = 0x00b8;
+    const EM_GETSEL: u32 = 0x00b0;
+    const EM_LINEFROMCHAR: u32 = 0x00c9;
+    const EM_LINEINDEX: u32 = 0x00bb;
+    const LB_ADDSTRING: u32 = 0x0180;
+    const LB_GETCURSEL: u32 = 0x0188;
+    const LB_ERR: isize = -1;
+    const MB_YESNOCANCEL: u32 = 3;
+    const MB_ICONQUESTION: u32 = 0x20;
+    const IDYES: i32 = 6;
+    const IDNO: i32 = 7;
+    const ID_EDIT: usize = 100;
+    const ID_SNIPPETS: usize = 101;
+    const ID_NEW: usize = 201;
+    const ID_OPEN: usize = 202;
+    const ID_SAVE: usize = 203;
+    const ID_CHECK: usize = 204;
+    const ID_BUILD: usize = 205;
+    const ID_RUN: usize = 206;
+    const ID_FOLDER: usize = 207;
+    const ID_ENV: usize = 208;
+    const ID_INSTALL: usize = 209;
+    const SNIPPETS: &[(&str, &str)] = &[
+        ("Fenêtre", "window \"Mon application\" size 720x480 light\r\n    text \"Bonjour\" at 20, 20\r\n"),
+        ("Texte", "    text \"Bonjour\" at 20, 20\r\n"),
+        ("Champ", "    input nom \"Votre nom\" at 20, 55 width 220\r\n"),
+        ("Zone multiligne", "    textarea notes at 20, 100 size 400x200\r\n"),
+        ("Bouton", "    button \"Dire bonjour\" at 250, 55\r\n        popup \"Bonjour\" \"Bonjour\"\r\n"),
+        ("Case à cocher", "    checkbox actif \"Actif\" at 20, 100 checked\r\n"),
+        ("Liste déroulante", "    dropdown choix [\"Un\", \"Deux\"] at 220, 100 width 140\r\n"),
+        ("Liste", "    list elements at 20, 150 size 400x200\r\n"),
+        ("Barre d'état", "    status \"Pret\" at bottom\r\n"),
+        ("Condition", "        if true\r\n            popup \"Vex\" \"Bonjour\"\r\n        else\r\n            popup \"Vex\" \"Au revoir\"\r\n"),
+        ("Répétition", "        repeat 3 times\r\n            popup \"Vex\" \"Bonjour\"\r\n"),
+        ("Enregistrer texte", "        save \"notes.txt\" with \"Bonjour\"\r\n"),
+        ("Dialogue fichier", "        load input notes from dialog\r\n"),
+    ];
+
+    #[repr(C)]
+    struct Point { x: i32, y: i32 }
+    #[repr(C)]
+    struct Message { hwnd: Handle, message: u32, wparam: usize, lparam: isize, time: u32, point: Point, private: u32 }
+    #[repr(C)]
+    struct Rect { left: i32, top: i32, right: i32, bottom: i32 }
+    #[repr(C)]
+    struct WindowClass { style: u32, proc: Option<unsafe extern "system" fn(Handle,u32,Wparam,Lparam)->Resultat>, extra_class: i32, extra_window: i32, instance: Handle, icon: Handle, cursor: Handle, brush: Handle, menu: *const u16, name: *const u16 }
+    #[repr(C)]
+    struct OpenFile { size: u32, owner: Handle, instance: Handle, filter: *const u16, custom_filter: *mut u16, max_custom_filter: u32, filter_index: u32, file: *mut u16, max_file: u32, file_title: *mut u16, max_file_title: u32, initial_dir: *const u16, title: *const u16, flags: u32, file_offset: u16, file_extension: u16, default_ext: *const u16, custom_data: isize, hook: usize, template: *const u16, reserved: *mut std::ffi::c_void, reserved2: u32, flags_ex: u32 }
+    #[link(name="user32")]
+    extern "system" {
+        fn RegisterClassW(class: *const WindowClass) -> u16;
+        fn CreateWindowExW(ex: u32, class: *const u16, title: *const u16, style: u32, x: i32, y: i32, width: i32, height: i32, parent: Handle, menu: Handle, instance: Handle, param: *mut std::ffi::c_void) -> Handle;
+        fn DefWindowProcW(hwnd: Handle, msg: u32, w: Wparam, l: Lparam) -> Resultat;
+        fn CallWindowProcW(proc: isize, hwnd: Handle, msg: u32, w: Wparam, l: Lparam) -> Resultat;
+        fn SetWindowLongPtrW(hwnd: Handle, index: i32, value: isize) -> isize;
+        fn SendMessageW(hwnd: Handle, msg: u32, w: Wparam, l: Lparam) -> Resultat;
+        fn SetWindowTextW(hwnd: Handle, text: *const u16) -> i32;
+        fn GetWindowTextW(hwnd: Handle, text: *mut u16, count: i32) -> i32;
+        fn GetWindowTextLengthW(hwnd: Handle) -> i32;
+        fn GetClientRect(hwnd: Handle, rect: *mut Rect) -> i32;
+        fn MoveWindow(hwnd: Handle, x: i32, y: i32, width: i32, height: i32, repaint: i32) -> i32;
+        fn LoadCursorW(instance: Handle, name: *const u16) -> Handle;
+        fn ShowWindow(hwnd: Handle, show: i32) -> i32;
+        fn UpdateWindow(hwnd: Handle) -> i32;
+        fn GetMessageW(msg: *mut Message, hwnd: Handle, min: u32, max: u32) -> i32;
+        fn TranslateMessage(msg: *const Message) -> i32;
+        fn DispatchMessageW(msg: *const Message) -> Resultat;
+        fn PostQuitMessage(code: i32);
+        fn DestroyWindow(hwnd: Handle) -> i32;
+        fn MessageBoxW(hwnd: Handle, text: *const u16, title: *const u16, kind: u32) -> i32;
+        fn SetTimer(hwnd: Handle, id: usize, ms: u32, callback: usize) -> usize;
+        fn SetFocus(hwnd: Handle) -> Handle;
+    }
+    #[link(name="kernel32")]
+    extern "system" { fn GetModuleHandleW(name: *const u16) -> Handle; }
+    #[link(name="gdi32")]
+    extern "system" { fn GetStockObject(id: i32) -> Handle; }
+    #[link(name="comdlg32")]
+    extern "system" { fn GetOpenFileNameW(data: *mut OpenFile) -> i32; fn GetSaveFileNameW(data: *mut OpenFile) -> i32; fn CommDlgExtendedError() -> u32; }
+
+    struct State { hwnd: Handle, edit: Handle, list: Handle, log: Handle, status: Handle, guide: Handle, buttons: Vec<Handle>, old_edit_proc: isize, path: Option<PathBuf>, busy: bool, sender: Sender<String>, receiver: Receiver<String> }
+    thread_local! { static STATE: RefCell<Option<State>> = const { RefCell::new(None) }; }
+    fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() }
+    unsafe fn set_text(hwnd: Handle, text: &str) { SetWindowTextW(hwnd, wide(text).as_ptr()); }
+    unsafe fn get_text(hwnd: Handle) -> String {
+        let length = GetWindowTextLengthW(hwnd).max(0) as usize;
+        let mut buffer = vec![0u16; length + 1];
+        let read = GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32).max(0) as usize;
+        String::from_utf16_lossy(&buffer[..read])
+    }
+    unsafe fn alert(hwnd: Handle, text: &str) { MessageBoxW(hwnd, wide(text).as_ptr(), wide("Vex Studio").as_ptr(), 0x30); }
+    fn state<R>(f: impl FnOnce(&State) -> R) -> Option<R> { STATE.with(|s| s.borrow().as_ref().map(f)) }
+    fn change(f: impl FnOnce(&mut State)) { STATE.with(|s| { if let Some(st) = s.borrow_mut().as_mut() { f(st); } }); }
+    fn compiler_path() -> Option<PathBuf> {
+        let exe = env::current_exe().ok()?;
+        let near = exe.parent()?.join("vex.exe");
+        if near.is_file() { return Some(near); }
+        env::var_os("PATH").and_then(|p| env::split_paths(&p).map(|dir| dir.join("vex.exe")).find(|p| p.is_file()))
+    }
+    fn c_compiler() -> bool {
+        if let Some(local) = env::var_os("LOCALAPPDATA") { if PathBuf::from(local).join("Vex/tcc/tcc.exe").is_file() { return true; } }
+        env::var_os("PATH").map(|p| env::split_paths(&p).any(|dir| ["tcc.exe","zig.exe","gcc.exe","cl.exe"].iter().any(|name| dir.join(name).is_file()))).unwrap_or(false)
+    }
+    unsafe fn refresh() {
+        if let Some((status,edit,busy)) = state(|s| (s.status,s.edit,s.busy)) {
+            let mut start = 0u32; let mut end = 0u32;
+            SendMessageW(edit, EM_GETSEL, &mut start as *mut u32 as usize, &mut end as *mut u32 as isize);
+            let line = SendMessageW(edit, EM_LINEFROMCHAR, start as usize, 0).max(0);
+            let offset = SendMessageW(edit, EM_LINEINDEX, line as usize, 0).max(0);
+            let vex = compiler_path().is_some(); let cc = c_compiler();
+            set_text(status, &format!("{}  |  {}  |  Ligne {}, colonne {}{}", if vex {"Vex : présent"} else {"Vex : absent"}, if cc {"C : présent"} else {"C : absent"}, line + 1, start as isize - offset + 1, if busy {"  |  Opération en cours"} else {""}));
+        }
+    }
+    unsafe fn file_dialog(hwnd: Handle, save: bool) -> Option<PathBuf> {
+        let mut buffer = vec![0u16; 32768];
+        let filter: Vec<u16> = "Sources Vex\0*.vx\0Tous les fichiers\0*.*\0\0".encode_utf16().collect();
+        let ext = wide("vx");
+        let mut ofn: OpenFile = std::mem::zeroed();
+        ofn.size = std::mem::size_of::<OpenFile>() as u32; ofn.owner = hwnd; ofn.filter = filter.as_ptr(); ofn.file = buffer.as_mut_ptr(); ofn.max_file = buffer.len() as u32; ofn.default_ext = ext.as_ptr();
+        ofn.flags = 0x00080000 | 0x00000008 | if save { 0x00000002 | 0x00000800 } else { 0x00001000 };
+        let ok = if save { GetSaveFileNameW(&mut ofn) } else { GetOpenFileNameW(&mut ofn) };
+        if ok == 0 { if CommDlgExtendedError() != 0 { alert(hwnd,"Le dialogue de fichier a échoué."); } return None; }
+        let end = buffer.iter().position(|x| *x == 0).unwrap_or(buffer.len());
+        Some(PathBuf::from(String::from_utf16_lossy(&buffer[..end])))
+    }
+    unsafe fn save() -> bool {
+        let Some((hwnd,edit,path)) = state(|s| (s.hwnd,s.edit,s.path.clone())) else { return false; };
+        let path = match path { Some(p) => p, None => match file_dialog(hwnd,true) { Some(p) => p, None => return false } };
+        let content = super::texte_fichier(&get_text(edit));
+        match fs::write(&path,content.as_bytes()) {
+            Ok(()) => { change(|s| s.path = Some(path)); SendMessageW(edit, EM_SETMODIFY, 0, 0); refresh(); true }
+            Err(e) => { alert(hwnd,&format!("Enregistrement impossible : {e}")); false }
+        }
+    }
+    unsafe fn confirm_discard() -> bool {
+        let Some((hwnd,edit)) = state(|s| (s.hwnd,s.edit)) else { return false; };
+        if SendMessageW(edit, EM_GETMODIFY, 0, 0) == 0 { return true; }
+        match MessageBoxW(hwnd,wide("Enregistrer les modifications ?").as_ptr(),wide("Vex Studio").as_ptr(),MB_YESNOCANCEL|MB_ICONQUESTION) {
+            IDYES => save(), IDNO => true, _ => false
+        }
+    }
+    unsafe fn open() {
+        if !confirm_discard() { return; }
+        let Some((hwnd,edit)) = state(|s| (s.hwnd,s.edit)) else { return; };
+        let Some(path) = file_dialog(hwnd,false) else { return; };
+        match fs::read_to_string(&path) {
+            Ok(s) if !s.contains('\0') && s.len() <= 2_000_000 => {
+                let content = super::texte_editeur(&s);
+                set_text(edit,&content); SendMessageW(edit,EM_SETMODIFY,0,0); change(|s| s.path=Some(path)); refresh();
+            }
+            Ok(_) => alert(hwnd,"Le fichier est trop volumineux ou contient un octet nul."),
+            Err(e) => alert(hwnd,&format!("Ouverture impossible (UTF-8 requis) : {e}")),
+        }
+    }
+    unsafe fn new_file() {
+        if !confirm_discard() { return; }
+        if let Some(edit) = state(|s| s.edit) { set_text(edit,""); SendMessageW(edit,EM_SETMODIFY,0,0); change(|s| s.path=None); refresh(); }
+    }
+    unsafe fn start_task(mode: &str) {
+        let Some((hwnd,log,busy)) = state(|s| (s.hwnd,s.log,s.busy)) else { return; };
+        if busy { alert(hwnd,"Une opération est déjà en cours."); return; }
+        let Some(vex) = compiler_path() else { alert(hwnd,"vex.exe est introuvable. Installez Vex avec install.ps1 ou placez vex.exe à côté de Vex Studio."); return; };
+        if !save() { return; }
+        let Some(path) = state(|s| s.path.clone()).flatten() else { return; };
+        let path = if path.is_absolute() { path } else { match env::current_dir() { Ok(dir) => dir.join(path), Err(e) => { alert(hwnd,&e.to_string()); return; } } };
+        let Some(tx) = state(|s| s.sender.clone()) else { return; };
+        let mode = mode.to_string();
+        change(|s| s.busy = true); refresh(); set_text(log,&format!("Commande Vex : {mode}\r\n"));
+        thread::spawn(move || {
+            let result = Command::new(vex).arg(&mode).arg(&path).current_dir(path.parent().unwrap_or(Path::new("."))).creation_flags(0x08000000).output();
+            let text = match result {
+                Ok(output) => format!("{}{}\r\nCode de sortie : {}",String::from_utf8_lossy(&output.stdout),String::from_utf8_lossy(&output.stderr),output.status),
+                Err(e) => format!("Impossible de démarrer Vex : {e}"),
+            };
+            let _ = tx.send(text.replace("\r\n","\n").replace('\n',"\r\n"));
+        });
+    }
+    unsafe fn install_compiler() {
+        let Some((hwnd,log,busy)) = state(|s| (s.hwnd,s.log,s.busy)) else { return; };
+        if busy { alert(hwnd,"Une opération est déjà en cours."); return; }
+        if c_compiler() { refresh(); alert(hwnd,"Un compilateur C a déjà été trouvé."); return; }
+        if MessageBoxW(hwnd,wide("Télécharger et installer TCC dans votre profil utilisateur ? Une connexion Internet est nécessaire.").as_ptr(),wide("Vex Studio").as_ptr(),4|MB_ICONQUESTION) != IDYES { return; }
+        let Some(tx) = state(|s| s.sender.clone()) else { return; };
+        change(|s| s.busy=true); refresh(); set_text(log,"Installation de TCC en cours...");
+        thread::spawn(move || {
+            let script = env::temp_dir().join(format!("vex-studio-install-{}-{}.ps1",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()));
+            let result = fs::write(&script,include_str!("../../install.ps1")).and_then(|_| Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File"]).arg(&script).arg("-CompilerOnly").creation_flags(0x08000000).output());
+            let _ = fs::remove_file(&script);
+            let message = match result { Ok(o) => format!("{}{}\r\nCode de sortie : {}",String::from_utf8_lossy(&o.stdout),String::from_utf8_lossy(&o.stderr),o.status), Err(e) => format!("Installation impossible : {e}") };
+            let _ = tx.send(message.replace("\r\n","\n").replace('\n',"\r\n"));
+        });
+    }
+    unsafe fn layout(hwnd: Handle) {
+        let Some((edit,list,log,status,guide,buttons)) = state(|s| (s.edit,s.list,s.log,s.status,s.guide,s.buttons.clone())) else { return; };
+        let mut rect = Rect {left:0,top:0,right:0,bottom:0}; GetClientRect(hwnd,&mut rect);
+        let w=rect.right.max(480); let h=rect.bottom.max(360); let side=200;
+        for (i,button) in buttons.iter().enumerate() { let row = i / 5; let col = i % 5; MoveWindow(*button, 8+(col as i32)*132, 8+(row as i32)*30, 126, 26, 1); }
+        MoveWindow(guide,8,72,side-12,46,1); MoveWindow(list,8,122,side-12,(h-152).max(80),1);
+        MoveWindow(edit,side,72,(w-side-8).max(100),(h-240).max(80),1);
+        MoveWindow(log,side,(h-160).max(160),(w-side-8).max(100),125,1);
+        MoveWindow(status,8,h-28,w-16,22,1);
+    }
+    unsafe extern "system" fn edit_proc(hwnd: Handle,msg:u32,w:Wparam,l:Lparam)->Resultat {
+        let old=state(|s|s.old_edit_proc).unwrap_or(0);
+        if msg == WM_GETDLGCODE { return 0x0004 | 0x0002; }
+        if msg == WM_CHAR && w == 9 { SendMessageW(hwnd,EM_REPLACESEL,1,wide("    ").as_ptr() as isize); refresh(); return 0; }
+        let result = if old != 0 { CallWindowProcW(old,hwnd,msg,w,l) } else { DefWindowProcW(hwnd,msg,w,l) };
+        if msg == WM_KEYUP { refresh(); }
+        result
+    }
+    unsafe extern "system" fn proc(hwnd: Handle,msg:u32,w:Wparam,l:Lparam)->Resultat {
+        match msg {
+            WM_SIZE => { layout(hwnd); return 0; }
+            WM_COMMAND => {
+                let id=w & 0xffff; let notification=(w >> 16) & 0xffff;
+                match id {
+                    ID_NEW => new_file(), ID_OPEN => open(), ID_SAVE => { save(); },
+                    ID_CHECK => start_task("check"), ID_BUILD => start_task("build"), ID_RUN => start_task("run"),
+                    ID_ENV => { refresh(); }, ID_INSTALL => install_compiler(),
+                    ID_FOLDER => { if let Some(path) = state(|s|s.path.clone()).flatten() { if let Some(dir) = path.parent() { if let Err(e)=Command::new("explorer.exe").arg(dir).spawn() { alert(hwnd,&e.to_string()); } } } else { alert(hwnd,"Enregistrez d'abord votre fichier."); } },
+                    ID_SNIPPETS if notification == 2 => { if let Some((list,edit))=state(|s|(s.list,s.edit)) { let index=SendMessageW(list,LB_GETCURSEL,0,0); if index != LB_ERR { if let Some((_,text))=SNIPPETS.get(index as usize) { SendMessageW(edit,EM_REPLACESEL,1,wide(text).as_ptr() as isize); SetFocus(edit); } } } },
+                    ID_EDIT => { refresh(); }, _ => ()
+                }
+                return 0;
+            }
+            WM_TIMER => {
+                let message=STATE.with(|s|s.borrow().as_ref().and_then(|st|st.receiver.try_recv().ok()));
+                if let Some(message)=message { if let Some(log)=state(|s|s.log) { set_text(log,&message); } change(|s|s.busy=false); refresh(); }
+                return 0;
+            }
+            WM_CLOSE => { if confirm_discard() { DestroyWindow(hwnd); } return 0; }
+            WM_DESTROY => { PostQuitMessage(0); return 0; }
+            _ => ()
+        }
+        DefWindowProcW(hwnd,msg,w,l)
+    }
+    unsafe fn control(instance:Handle,parent:Handle,class:&str,title:&str,style:u32,id:usize) -> Handle {
+        let hwnd=CreateWindowExW(0,wide(class).as_ptr(),wide(title).as_ptr(),WS_CHILD|WS_VISIBLE|style,0,0,100,25,parent,id as isize,instance,ptr::null_mut());
+        SendMessageW(hwnd,WM_SETFONT,GetStockObject(17) as usize,1); hwnd
+    }
+    pub fn run() { unsafe {
+        let instance=GetModuleHandleW(ptr::null()); let class=wide("VexStudioWindow");
+        let wc=WindowClass {style:3,proc:Some(proc),extra_class:0,extra_window:0,instance,icon:0,cursor:LoadCursorW(0,32512usize as *const u16),brush:6,menu:ptr::null(),name:class.as_ptr()};
+        if RegisterClassW(&wc)==0 { return; }
+        let hwnd=CreateWindowExW(0,class.as_ptr(),wide("Vex Studio").as_ptr(),0x00cf0000,0x80000000u32 as i32,0x80000000u32 as i32,1000,700,0,0,instance,ptr::null_mut());
+        if hwnd==0 { return; }
+        let buttons=[(ID_NEW,"Nouveau"),(ID_OPEN,"Ouvrir"),(ID_SAVE,"Sauvegarder"),(ID_CHECK,"Vérifier"),(ID_BUILD,"Compiler"),(ID_RUN,"Lancer"),(ID_FOLDER,"Dossier"),(ID_ENV,"Environnement"),(ID_INSTALL,"Installer TCC")].iter().map(|(id,title)|control(instance,hwnd,"BUTTON",title,0,*id)).collect();
+        let edit=control(instance,hwnd,"EDIT","",WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN,ID_EDIT);
+        let list=control(instance,hwnd,"LISTBOX","",WS_BORDER|WS_VSCROLL|1,ID_SNIPPETS);
+        let log=control(instance,hwnd,"EDIT","",WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_READONLY,102);
+        let status=control(instance,hwnd,"STATIC","",0,103);
+        let guide=control(instance,hwnd,"STATIC","Double-clic : insérer\r\nat X, Y ; size largeurxhauteur",0,104);
+        for (name,_) in SNIPPETS { SendMessageW(list,LB_ADDSTRING,0,wide(name).as_ptr() as isize); }
+        let (sender,receiver)=mpsc::channel();
+        STATE.with(|s| *s.borrow_mut()=Some(State { hwnd,edit,list,log,status,guide,buttons,old_edit_proc:0,path:None,busy:false,sender,receiver }));
+        let old=SetWindowLongPtrW(edit,-4,edit_proc as *const () as isize); change(|s|s.old_edit_proc=old);
+        layout(hwnd); refresh(); SetTimer(hwnd,1,150,0); ShowWindow(hwnd,1); UpdateWindow(hwnd);
+        let mut msg:Message=std::mem::zeroed(); while GetMessageW(&mut msg,0,0,0)>0 { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    } }
+}
+#[cfg(windows)]
+fn main() { windows::run(); }

@@ -44,13 +44,43 @@ Avec `vex.exe` déjà compilé ou présent dans le PATH, et `build.ps1` et `inst
 
 En l'absence d'outil C, ce script utilise `install.ps1 -CompilerOnly` pour installer TCC dans `%LOCALAPPDATA%\Vex\tcc`. Le script d'installation télécharge une **distribution tierce** de TinyCC-builder, épinglée au 4 décembre 2026 et vérifiée par SHA-256 ; si cette archive n'est plus disponible, l'installation échoue. Il n'exécute pas les scripts supplémentaires contenus dans l'archive.
 
-Pour installer également le binaire depuis la dernière release GitHub :
+### Installer Vex Studio depuis un clone
+
+Sur Windows, dans le dépôt cloné, avec Rust installé pour la compilation locale :
+
+```powershell
+.\install.ps1 -Local
+```
+
+Cette commande compile `vex.exe` et `vex_studio.exe`, les copie dans `%LOCALAPPDATA%\Vex\bin` et crée des raccourcis sur le Bureau et dans le menu Démarrer. Si aucun compilateur C n'est trouvé, elle tente d'installer TCC. Le lancement direct après compilation est aussi possible : `.\target\release\vex_studio.exe`.
+
+### Installer depuis une release accessible
+
+Une fois le script et les deux exécutables publiés dans une release accessible au public, la commande suivante installe les deux programmes sans Rust :
+
+```powershell
+irm https://raw.githubusercontent.com/chill910/Vex/main/install.ps1 | iex
+```
+
+Cette commande suppose que la version à jour du script est déjà fusionnée dans `main` et que le dépôt et sa release sont accessibles anonymement. Avec un dépôt privé, utilisez un clone et `-Local`. Depuis un script local téléchargé, la commande équivalente est :
 
 ```powershell
 .\install.ps1
 ```
 
-L'installation de `vex.exe` exige une release contenant un asset `vex.exe` dont GitHub fournit l'empreinte SHA-256. Elle ajoute `%LOCALAPPDATA%\Vex\bin` au PATH utilisateur sans droits administrateur. **Le dépôt est actuellement privé et ne possède pas de release** : le téléchargement anonyme ne peut donc pas fonctionner en l'état. Il faut publier une release accessible avant d'utiliser ce mode ; à défaut, compiler avec Cargo comme indiqué ci-dessus. Le script ne demande pas de jeton ni ne gère l'authentification aux dépôts privés.
+L'installation distante exige une release contenant `vex.exe` et `vex_studio.exe`, chacun avec une empreinte SHA-256 fournie par GitHub. Elle ajoute `%LOCALAPPDATA%\Vex\bin` au PATH utilisateur sans droits administrateur. **Le dépôt est actuellement privé et ne possède pas de release** : le téléchargement anonyme ne peut donc pas fonctionner en l'état. Il faut publier une release accessible avant d'utiliser ce mode ; à défaut, compiler avec Cargo comme indiqué ci-dessus. Le script ne demande pas de jeton ni ne gère l'authentification aux dépôts privés.
+
+## Vex Studio
+
+L'éditeur Windows natif propose Nouveau, Ouvrir, Sauvegarder, Vérifier, Compiler, Lancer, Dossier, Environnement et Installer TCC. Le panneau latéral insère des modèles par double-clic ; le guide rappelle les coordonnées `at X, Y` et les tailles. Tab insère quatre espaces. La barre inférieure indique ligne/colonne et présence des outils. Le journal affiche la sortie après la fin de l'opération. Les commandes vérifient ou sauvegardent le fichier avant de lancer Vex ; le processus s'exécute en arrière-plan, sans bloquer l'interface.
+
+L'environnement est contrôlé au démarrage et avec le bouton Environnement. Installer TCC demande confirmation et utilise le même script intégré que Vex. Si `vex.exe` manque, il faut lancer l'installateur : le bouton ne l'installe pas. La détection vérifie la présence des fichiers, pas leur bon fonctionnement. Une source est ouverte en UTF-8 ; l'enregistrement écrase directement le fichier choisi : conservez des copies de sauvegarde. L'éditeur ne fournit pas encore d'aperçu graphique, de numéros de lignes dans la marge, de liens cliquables dans les erreurs ni de pastilles colorées. Les fonctions `task` ne sont pas encore prises en charge par le langage et aucun modèle trompeur n'est proposé.
+
+## Signature numérique
+
+La signature **ne garantit pas** l'absence d'avertissement SmartScreen ou de détection antivirus ; elle ne prouve pas à elle seule que le code est sûr. Pour éviter de modifier silencieusement les autorités de confiance, le projet ne crée pas de certificat racine et ne l'ajoute pas à `Root` ou `TrustedPublisher`. `vex sign mon_app.exe` et `.\build.ps1 fichier.vx -Sign` utilisent explicitement un certificat de signature déjà présent avec sa clé privée dans `Cert:\CurrentUser\My` : exactement un certificat valide doit être disponible. Un service d'horodatage externe est contacté. Si la signature ne peut pas être vérifiée, la commande échoue.
+
+Pour signer les releases, un administrateur peut configurer les secrets GitHub Actions **VEX_PFX_BASE64** (contenu du PFX encodé en Base64) et **VEX_PFX_PASSWORD** dans les paramètres du dépôt. Ne partagez jamais ces valeurs dans une conversation. Lorsque les deux secrets existent, le workflow signe et vérifie les deux exécutables avec `signtool` ; si aucun n'est configuré, il publie sans signature et émet un avertissement. Un certificat reconnu par Windows est nécessaire pour une chaîne de confiance valide. L'usage d'un PFX exportable dans GitHub Actions expose une clé sensible au runner : utilisez une clé dédiée, protégez les secrets et envisagez un service de signature matériel ou cloud.
 
 ## Syntaxe disponible
 

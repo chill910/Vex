@@ -108,3 +108,11 @@ Get-Item -LiteralPath $miniExe | Select-Object FullName, Length, LastWriteTime
 ```
 
 Si les deux programmes échouent, notez les deux messages et vérifiez les ressources dans le Gestionnaire des tâches. Après avoir enregistré votre travail, un redémarrage peut aider à distinguer un problème temporaire. Consultez aussi l'Historique de protection de Sécurité Windows, sans désactiver la protection. Si seul le gestionnaire de tâches échoue, conservez les deux exécutables pour comparer la sortie du compilateur. Dans les deux cas, transmettez les messages exacts, la version de Windows et la sortie de `vex version` ; la cause ne peut pas être établie à partir du seul message d'erreur.
+
+## 11. Utiliser Vex Studio
+
+Dans un clone Windows avec Rust installé, exécutez `.\install.ps1 -Local`, puis ouvrez le raccourci **Vex Studio**. L'éditeur peut ouvrir et enregistrer des fichiers UTF-8. Son panneau latéral insère des modèles par double-clic ; Tab insère quatre espaces. Utilisez Vérifier, Compiler ou Lancer : le fichier est enregistré avant l'exécution et les messages apparaissent dans le journal en bas. La barre inférieure affiche la position du curseur et la présence des outils.
+
+Le bouton Environnement vérifie les fichiers disponibles ; Installer TCC demande une confirmation avant le téléchargement. Si `vex.exe` lui-même manque, lancez l'installateur. Les fonctions du langage absentes ne deviennent pas disponibles dans l'éditeur : consultez les limites du README.
+
+La signature est une opération facultative : `vex sign .\examples\mon_app.exe` exige un certificat de signature valide déjà installé dans le magasin personnel de l'utilisateur. L'installation ne crée pas de certificat racine de confiance. Une signature ne garantit ni une réputation SmartScreen suffisante, ni l'absence d'une alerte antivirus.

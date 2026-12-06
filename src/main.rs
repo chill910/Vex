@@ -649,10 +649,25 @@ fn compile(c: &str, output: &Path) -> Result<(),String> {
     if !result.status.success() { return Err(format!("échec de {tool} :\n{}{}",String::from_utf8_lossy(&result.stdout),String::from_utf8_lossy(&result.stderr))); }
     Ok(())
 }
+#[cfg(windows)]
+fn sign_executable(path: &Path) -> Result<(),String> {
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_nanos();
+    let script = env::temp_dir().join(format!("vex-sign-{}-{stamp}.ps1",std::process::id()));
+    fs::write(&script, include_str!("../sign.ps1")).map_err(|e| e.to_string())?;
+    let output = Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File"]).arg(&script).arg("-Executable").arg(path).output();
+    let _ = fs::remove_file(&script);
+    let output = output.map_err(|e| e.to_string())?;
+    if !output.status.success() { return Err(format!("signature impossible :\n{}{}",String::from_utf8_lossy(&output.stdout),String::from_utf8_lossy(&output.stderr))); }
+    print!("{}",String::from_utf8_lossy(&output.stdout));
+    Ok(())
+}
+#[cfg(not(windows))]
+fn sign_executable(_path: &Path) -> Result<(),String> { Err("la signature Authenticode nécessite Windows".into()) }
 fn main_impl() -> Result<(),String> {
     let args: Vec<String> = env::args().collect();
     if args.len() == 2 && args[1] == "version" { println!("Vex 0.1.0 - prototype Win32"); return Ok(()); }
-    if args.len() != 3 || !["check","build","run"].contains(&args[1].as_str()) { return Err("usage : vex <check|build|run> fichier.vx, ou vex version".into()); }
+    if args.len() == 3 && args[1] == "sign" { return sign_executable(Path::new(&args[2])); }
+    if args.len() != 3 || !["check","build","run"].contains(&args[1].as_str()) { return Err("usage : vex <check|build|run> fichier.vx, vex sign fichier.exe, ou vex version".into()); }
     let path = Path::new(&args[2]);
     let mut lines = Vec::new(); read_lines(path,&mut Vec::new(),&mut HashSet::new(),&mut lines)?;
     let p = parse(&lines)?; let c = generate(&p)?;
