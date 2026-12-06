@@ -52,4 +52,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
-        run: gh release create "${{ github.ref_name }}" target/release/vex.exe target/release/vex_studio.exe assets/vex_studio.ico Vex-Windows.zip --generate-notes
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $options = @()
+          if ($tag -match '-(preview|alpha|beta|rc)') { $options += '--prerelease' }
+          $notes = @'
+          Version de prévisualisation : Vex est encore en développement et certaines fonctionnalités ne sont pas disponibles. Téléchargez Vex-Windows.zip, extrayez son contenu, puis lancez Installer Vex.cmd. L'installation utilise le profil utilisateur Windows. La signature Authenticode dépend de la configuration du dépôt ; ne désactivez pas votre protection antivirus en cas d'alerte.
+          '@
+          gh release create $tag target/release/vex.exe target/release/vex_studio.exe assets/vex_studio.ico Vex-Windows.zip --title "Vex $tag" --notes $notes @options
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
