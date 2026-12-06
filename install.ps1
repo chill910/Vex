@@ -96,7 +96,7 @@ if ($Bundle) {
 $studio = Join-Path $binDir 'vex_studio.exe'
 $icon = Join-Path $binDir 'vex_studio.ico'
 $classes = 'HKCU:\Software\Classes'
-$association = @{
+$association = [ordered]@{
     '.vx' = 'Vex.SourceFile'
     'Vex.SourceFile' = 'Source Vex'
     'Vex.SourceFile\DefaultIcon' = '"{0}",0' -f $studio
@@ -104,7 +104,7 @@ $association = @{
 }
 foreach ($key in $association.Keys) {
     $path = Join-Path $classes $key
-    New-Item -Path $path -Force | Out-Null
+    if (-not (Test-Path -LiteralPath $path)) { New-Item -Path $path -Force | Out-Null }
     Set-Item -LiteralPath $path -Value $association[$key]
 }
 if (-not ('VexAssociationNotification' -as [type])) {
