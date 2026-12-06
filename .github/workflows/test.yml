@@ -26,3 +26,21 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             if (-not (Test-Path ([IO.Path]::ChangeExtension($source, '.exe')))) { throw "Exécutable absent : $source" }
           }
+      - name: Installer localement et démarrer Vex Studio
+        shell: pwsh
+        run: |
+          & .\install.ps1 -Local
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $studio = Join-Path $env:LOCALAPPDATA 'Vex\bin\vex_studio.exe'
+          if (-not (Test-Path -LiteralPath $studio)) { throw 'Installation de Vex Studio absente.' }
+          $process = Start-Process -FilePath $studio -PassThru
+          try {
+            if (-not $process.WaitForInputIdle(15000)) { throw 'La fenêtre ne répond pas.' }
+            $process.Refresh()
+            if ($process.HasExited) { throw "Vex Studio s'est arrêté prématurément : $($process.ExitCode)" }
+          } finally {
+            if (-not $process.HasExited) {
+              [void]$process.CloseMainWindow()
+              if (-not $process.WaitForExit(3000)) { $process.Kill(); $process.WaitForExit() }
+            }
+          }
