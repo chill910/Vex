@@ -77,10 +77,12 @@ Les actions s'utilisent sous un bouton ou un événement, et peuvent être imbri
 - `checklist taches at 20, 235 size 460x95` déclare une liste à cases ; aucun style personnalisé n'est accepté pour ce contrôle.
 - `add "{champ_prio} - {champ_tache}" to checklist taches` ajoute une case décochée ; ajouter `checked` juste avant `to` la crée cochée. Les interpolations suivent les mêmes règles que pour `list`.
 - L'utilisateur clique sur la case ou sélectionne une ligne et appuie sur Espace pour changer son état. `on check taches` et `on uncheck taches` s'exécutent après le changement. L'ajout, la suppression et l'effacement ne déclenchent pas ces événements ; `on select` et `on double_click` restent disponibles.
-- `remove selected from checklist taches` supprime la ligne sélectionnée sans confirmation ; `clear checklist taches` vide la liste. Ces commandes ne s'utilisent pas avec `list`, et les commandes de sauvegarde, chargement et suppression confirmée de `list` ne s'appliquent pas aux checklists.
-- Le langage ne fournit pas encore de lecture de l'élément sélectionné ou de son état ni de sauvegarde des états. Les événements ne fournissent pas l'identité de la ligne. Une checklist ne remplace pas une collection de données générale.
+- `remove selected from checklist taches` supprime la ligne sélectionnée sans confirmation ; `clear checklist taches` vide la liste. Ces commandes ne s'utilisent pas avec `list`, et la suppression confirmée de `list` ne s'applique pas aux checklists.
+- `save checklist taches to "taches.txt"` sauvegarde les lignes et leurs états ; ajouter `if checked actif` conditionne la sauvegarde à une `checkbox` nommée `actif`. `load checklist taches from "taches.txt"` les recharge. L'ajout de lignes et le chargement ne déclenchent pas `on check` ou `on uncheck` ; appelez explicitement `save` dans ces événements pour une sauvegarde automatique lors des clics.
+- Le format est propre à Vex : première ligne `VEXCHECKLIST1`, puis une ligne par élément avec `0` ou `1`, une tabulation et le texte ; les antislashs et retours à la ligne sont échappés. Ce format n'est pas interchangeable avec les fichiers de `list`. L'enregistrement utilise un fichier temporaire dans le même dossier avant remplacement. Un fichier inexistant laisse la liste intacte ; un fichier invalide est refusé avant son remplacement. En cas d'échec mémoire lors de la copie finale, le chargement peut rester incomplet. Les chemins utilisent les API ANSI et sont relatifs au répertoire courant : conservez des sauvegardes.
+- Les sauvegardes et lectures acceptent au plus 65 535 éléments, 4 095 octets par texte et 16 Mio de texte au total. Le langage ne fournit pas encore de lecture de l'élément sélectionné ou de son état ; les événements ne fournissent pas l'identité de la ligne. Une checklist ne remplace pas une collection de données générale.
 
-Voir `examples/checklist.vx`.
+Voir `examples/checklist.vx` et `examples/taskflow_checklist.vx`.
 
 ### Fichiers
 

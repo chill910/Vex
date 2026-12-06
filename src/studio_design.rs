@@ -23,7 +23,7 @@ impl Element {
 }
 
 #[derive(Debug)]
-pub struct Layout { pub width: u32, pub height: u32, pub dark: bool, pub elements: Vec<Element>, pub indent: usize }
+pub struct Layout { pub width: u32, pub height: u32, pub dark: bool, pub title: String, pub elements: Vec<Element>, pub indent: usize, title_range: (usize,usize), window_size_range: (usize,usize) }
 
 // Les plages sont des offsets UTF-8 dans la source originale et ne touchent jamais aux blocs d'actions.
 fn tokens(line: &str, offset: usize) -> Vec<(String, usize, usize)> {
@@ -91,12 +91,16 @@ pub fn lire(source: &str) -> Result<Layout, String> {
         if spaces == 0 {
             if layout.is_some() || words.len() != 5 || words[0].0 != "window" || words[2].0 != "size" || !["light", "dark"].contains(&words[4].0.as_str()) || !words[1].0.starts_with('"') || !words[1].0.ends_with('"') { return Err("Une seule fenêtre Vex complète est requise.".into()); }
             let (width,height) = dim(&words[3].0).ok_or("Taille de fenêtre invalide.")?;
-            layout = Some(Layout { width, height, dark: words[4].0 == "dark", elements: Vec::new(), indent: 4 }); continue;
+            layout = Some(Layout { width, height, dark: words[4].0 == "dark", title:decoder_chaine(&words[1].0), elements: Vec::new(), indent: 4, title_range:(words[1].1,words[1].2), window_size_range:(words[3].1,words[3].2) }); continue;
         }
         let Some(model) = layout.as_mut() else { return Err("Commencez par une déclaration window.".into()); };
         let base = *indent.get_or_insert(spaces); model.indent = base;
         if spaces != base { continue; }
         let kind = words[0].0.as_str();
+        if kind == "status" && words.len()==4 && words[1].0.starts_with('"') && words[2].0 == "at" && words[3].0 == "bottom" {
+            model.elements.push(Element {kind:kind.into(),label:decoder_chaine(&words[1].0),x:0,y:model.height.saturating_sub(24),width:model.width,height:24,color:None,background:None,x_range:(0,0),y_range:(0,0),label_range:Some((words[1].1,words[1].2)),size_range:None,style_range:None});
+            continue;
+        }
         if !["text","label","button","input","textarea","checkbox","dropdown","list","checklist","panel"].contains(&kind) { continue; }
         let at = match kind {
             "text" | "label" | "button" if words.get(1).map(|t|t.0.starts_with('"')).unwrap_or(false) => 2,
@@ -136,9 +140,25 @@ pub fn lire(source: &str) -> Result<Layout, String> {
 pub fn deplacer(source: &str, index: usize, x: u32, y: u32) -> Result<String,String> {
     if x > 32767 || y > 32767 { return Err("Les coordonnées doivent être comprises entre 0 et 32767.".into()); }
     let layout = lire(source)?; let e = layout.elements.get(index).ok_or("Élément introuvable.")?;
+    if e.kind == "status" { return Err("La barre d'état est placée automatiquement en bas de la fenêtre.".into()); }
     let mut out = source.to_string();
     out.replace_range(e.y_range.0..e.y_range.1, &y.to_string());
     out.replace_range(e.x_range.0..e.x_range.1, &x.to_string());
+    Ok(out)
+}
+
+pub fn modifier_fenetre(source: &str, titre: Option<&str>, taille: Option<&str>) -> Result<String,String> {
+    let layout=lire(source)?; let mut edits=Vec::new();
+    if let Some(titre)=titre {
+        let escaped=titre.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "").replace('\t', "\\t");
+        edits.push((layout.title_range,format!("\"{escaped}\"")));
+    }
+    if let Some(taille)=taille {
+        if dim(taille).is_none() { return Err("Taille de fenêtre attendue : largeurxhauteur, valeurs positives jusqu'à 32767.".into()); }
+        edits.push((layout.window_size_range,taille.to_string()));
+    }
+    edits.sort_by_key(|(range,_)|std::cmp::Reverse(range.0));
+    let mut out=source.to_string(); for (range,value) in edits { out.replace_range(range.0..range.1,&value); }
     Ok(out)
 }
 
@@ -178,7 +198,7 @@ fn style_suffix(kind: &str, style: usize) -> Result<String,String> {
     Ok(suffix)
 }
 
-pub const TYPES: &[&str] = &["Texte", "Bouton", "Champ", "Zone multiligne", "Case à cocher", "Liste déroulante", "Liste", "Checklist", "Panneau"];
+pub const TYPES: &[&str] = &["Texte", "Bouton", "Champ", "Zone multiligne", "Case à cocher", "Liste déroulante", "Liste", "Checklist", "Panneau", "Barre d’état"];
 pub const STYLES: &[&str] = &["Standard", "Océan", "Nuit", "Clair", "Or", "Menthe", "Violet", "Framboise", "Ambre", "Indigo", "Forêt", "Bordure", "Terminal"];
 
 pub fn ajouter(source: &str, kind: usize, style: usize, x: u32, y: u32) -> Result<String,String> {
@@ -193,6 +213,7 @@ pub fn ajouter(source: &str, kind: usize, style: usize, x: u32, y: u32) -> Resul
         if !source.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').any(|part|part==name) { break name; }
         n += 1;
     };
+    if kind == 9 && layout.elements.iter().any(|e|e.kind=="status") { return Err("Une seule barre d'état est permise.".into()); }
     let line = match kind {
         0 => format!("text {name} \"Texte\" at {x}, {y}"),
         1 => format!("button {name} \"Bouton\" at {x}, {y}"),
@@ -203,6 +224,7 @@ pub fn ajouter(source: &str, kind: usize, style: usize, x: u32, y: u32) -> Resul
         6 => format!("list {name} at {x}, {y} size 260x120"),
         7 => format!("checklist {name} at {x}, {y} size 260x120"),
         8 => format!("panel {name} at {x}, {y} size 260x140"),
+        9 => "status \"Pret\" at bottom".to_string(),
         _ => unreachable!(),
     };
     let suffix = if [0,1,2,3,6,8].contains(&kind) { style_suffix(match kind {0=>"text",1=>"button",2=>"input",3=>"textarea",6=>"list",_=>"panel"},style)? } else { String::new() };
@@ -219,7 +241,7 @@ mod tests {
     use super::*;
     #[test] fn preserve_actions_et_unicode() {
         let source = "window \"Écran\" size 500x300 light\r\n    button action \"Été\" at 20, 40 color red # commentaire\r\n        popup \"X\" \"at 33, 44\"\r\n";
-        let layout=lire(source).unwrap(); assert_eq!(layout.elements.len(),1); assert_eq!((layout.width,layout.height),(500,300)); assert!(layout.elements[0].texte_editable()); assert!(!layout.elements[0].taille_editable());
+        let layout=lire(source).unwrap(); assert_eq!(layout.elements.len(),1); assert_eq!((layout.width,layout.height),(500,300)); assert!(!layout.dark); assert_eq!(layout.title,"Écran"); assert!(layout.elements[0].texte_editable()); assert!(!layout.elements[0].taille_editable());
         let out=deplacer(source,0,123,9).unwrap();
         assert!(out.contains("button action \"Été\" at 123, 9 color red # commentaire"));
         assert!(out.contains("popup \"X\" \"at 33, 44\""));
@@ -230,10 +252,15 @@ mod tests {
     #[test] fn ajout_et_validation() {
         let src="window \"X\" size 500x300 light\n    set vue_1 = 0\n";
         for kind in 0..TYPES.len() { for style in 0..STYLES.len() {
-            let out=ajouter(src,kind,style,20,30).unwrap(); assert!(out.contains("vue_2"));
+            let out=ajouter(src,kind,style,20,30).unwrap(); if kind != 9 { assert!(out.contains("vue_2")); }
             assert_eq!(lire(&out).unwrap().elements.len(),1);
         } }
         assert!(lire("import \"autre.vx\"\n").is_err());
         assert!(ajouter(src,0,0,32768,0).is_err());
+        let s=ajouter(src,9,0,20,30).unwrap();
+        assert!(ajouter(&s,9,0,20,30).is_err());
+        assert!(deplacer(&s,0,10,10).is_err());
+        let changed=modifier_fenetre(src,Some("Nouveau"),Some("640x480")).unwrap();
+        assert!(changed.contains("window \"Nouveau\" size 640x480 light"));
     }
 }

@@ -1319,7 +1319,7 @@ mod tests {
             let code=studio_design::ajouter(source,kind,style,20,30).unwrap();
             let lignes: Vec<Line>=code.lines().map(|raw| line(raw.len()-raw.trim_start().len(),raw.trim_start())).collect();
             generate(&parse(&lignes).unwrap_or_else(|e|panic!("outil {kind}, style {style} : {e}"))).unwrap();
-            let changed=studio_design::deplacer(&code,0,60,80).unwrap();
+            let changed=if kind == 9 { studio_design::modifier_fenetre(&code,Some("Nouvelle"),Some("640x480")).unwrap() } else { studio_design::deplacer(&code,0,60,80).unwrap() };
             let lignes: Vec<Line>=changed.lines().map(|raw| line(raw.len()-raw.trim_start().len(),raw.trim_start())).collect();
             parse(&lignes).unwrap();
             if [0,1,2,3,6,8].contains(&kind) {

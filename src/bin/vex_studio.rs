@@ -72,6 +72,7 @@ mod windows {
     const BS_OWNERDRAW: u32 = 0x000b;
     const EM_REPLACESEL: u32 = 0x00c2;
     const EM_SETMODIFY: u32 = 0x00b9;
+    const EM_SETLIMITTEXT: u32 = 0x00c5;
     const EM_GETMODIFY: u32 = 0x00b8;
     const EM_GETSEL: u32 = 0x00b0;
     const EM_LINEFROMCHAR: u32 = 0x00c9;
@@ -497,6 +498,10 @@ mod windows {
         refresh();
     }
     unsafe fn replace_source(edit: Handle, source: &str) {
+        if source.len() > 2_000_000 || source.encode_utf16().count() > 2_000_000 {
+            if let Some(hwnd)=state(|s|s.hwnd) { alert(hwnd,"Document trop volumineux : aucune modification n'a été appliquée."); }
+            return;
+        }
         SendMessageW(edit,EM_SETSEL,0,-1); SendMessageW(edit,EM_REPLACESEL,1,wide(source).as_ptr() as isize); refresh();
     }
     unsafe fn design_add() {
@@ -511,15 +516,17 @@ mod windows {
     }
     unsafe fn design_apply(style_only: bool) {
         let Some((edit,hwnd,text,size,styles,selected))=state(|s|(s.edit,s.hwnd,s.design.text,s.design.size,s.design.styles,s.design.selected)) else { return; };
-        let Some(index)=selected else { alert(hwnd,"Sélectionnez d'abord un élément dans l'aperçu."); return; };
         let source=get_text(edit); let label=get_text(text); let dimension=get_text(size);
         let choice=SendMessageW(styles,CB_GETCURSEL,0,0);
-        let result=if style_only {
-            if choice < 0 { return; }
-            super::studio_design::modifier(&source,index,None,None,Some(choice as usize))
-        } else {
-            super::studio_design::modifier(&source,index,if label.is_empty(){None}else{Some(&label)},if dimension.is_empty(){None}else{Some(&dimension)},None)
-        };
+        let result=if let Some(index)=selected {
+            if style_only {
+                if choice < 0 { return; }
+                super::studio_design::modifier(&source,index,None,None,Some(choice as usize))
+            } else {
+                super::studio_design::modifier(&source,index,if label.is_empty(){None}else{Some(&label)},if dimension.is_empty(){None}else{Some(&dimension)},None)
+            }
+        } else if style_only { Err("Sélectionnez un contrôle compatible pour appliquer un style.".into()) }
+        else { super::studio_design::modifier_fenetre(&source,if label.is_empty(){None}else{Some(&label)},if dimension.is_empty(){None}else{Some(&dimension)}) };
         match result { Ok(out) => if out != source { replace_source(edit,&out); }, Err(message)=>alert(hwnd,&message) }
     }
     unsafe extern "system" fn canvas_proc(hwnd: Handle,msg:u32,w:Wparam,l:Lparam)->Resultat {
@@ -543,6 +550,9 @@ mod windows {
                         let value=if e.taille_editable() { if e.kind=="input" || e.kind=="dropdown" { e.width.to_string() } else { format!("{}x{}",e.width,e.height) } } else { String::new() };
                         set_text(size,&value);
                     }
+                }
+                else if let Some((text,size))=state(|s|(s.design.text,s.design.size)) {
+                    set_text(text,&layout.title); set_text(size,&format!("{}x{}",layout.width,layout.height));
                 }
                 if found.is_some() { SetCapture(hwnd); } InvalidateRect(hwnd,ptr::null(),1);
             }
@@ -638,6 +648,7 @@ mod windows {
         if hwnd==0 { return; }
         let buttons: Vec<Handle> = [(ID_NEW,"Nouveau"),(ID_OPEN,"Ouvrir"),(ID_SAVE,"Enregistrer"),(ID_CHECK,"Vérifier"),(ID_BUILD,"Compiler"),(ID_RUN,"Lancer"),(ID_FOLDER,"Dossier"),(ID_ENV,"Environnement"),(ID_INSTALL,"Installer TCC"),(ID_ASSOCIER,"Associer les fichiers .vx")].iter().map(|(id,title)|control(instance,hwnd,"BUTTON",title,BS_OWNERDRAW,*id)).collect();
         let edit=control(instance,hwnd,"EDIT","",WS_BORDER|WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN,ID_EDIT);
+        SendMessageW(edit,EM_SETLIMITTEXT,2_000_000,0);
         let code_tab=control(instance,hwnd,"BUTTON","Code",BS_OWNERDRAW,ID_VIEW_CODE);
         let visual_tab=control(instance,hwnd,"BUTTON","Interface",BS_OWNERDRAW,ID_VIEW_DESIGN);
         let canvas=control(instance,hwnd,"BUTTON","",BS_OWNERDRAW,ID_CANVAS);
@@ -650,7 +661,7 @@ mod windows {
         let apply_style=control(instance,hwnd,"BUTTON","Style",BS_OWNERDRAW,ID_DESIGN_APPLY_STYLE);
         SendMessageW(text,EM_SETCUEBANNER,0,wide("Texte / indication").as_ptr() as isize);
         SendMessageW(size,EM_SETCUEBANNER,0,wide("Taille").as_ptr() as isize);
-        let help=control(instance,hwnd,"STATIC","Sélectionnez ou glissez un élément. Style remplace ses styles. Aperçu indicatif.",0,306);
+        let help=control(instance,hwnd,"STATIC","Cliquez le fond pour la fenêtre ; glissez un contrôle. Style remplace ses styles.",0,306);
         for kind in super::studio_design::TYPES { SendMessageW(kinds,CB_ADDSTRING,0,wide(kind).as_ptr() as isize); }
         for style in super::studio_design::STYLES { SendMessageW(styles,CB_ADDSTRING,0,wide(style).as_ptr() as isize); }
         SendMessageW(kinds,CB_SETCURSEL,0,0); SendMessageW(styles,CB_SETCURSEL,0,0);

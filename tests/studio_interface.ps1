@@ -15,7 +15,7 @@ public static class InterfaceTest {
 }
 '@
 function Texte([IntPtr]$Handle) {
-    $b = [Text.StringBuilder]::new(16384)
+    $b = [Text.StringBuilder]::new(200000)
     [void][InterfaceTest]::Lire($Handle, 0x000D, [IntPtr]$b.Capacity, $b)
     return $b.ToString()
 }
@@ -59,8 +59,24 @@ try {
     $result = Texte $edit
     if ($result -notmatch 'list vue_1 at 20, 20 size 260x120 color white bg #256A8B' -or $result -notmatch 'Action intacte') { throw 'Ajout ou conservation du code incorrect.' }
     if ([InterfaceTest]::SendMessageW($edit, 0x00B8, [IntPtr]::Zero, [IntPtr]::Zero).ToInt64() -eq 0) { throw 'Modification non signalee.' }
+    [void][InterfaceTest]::SendMessageW($canvas, 0x0201, [IntPtr]1, (Position 2 2))
+    [void][InterfaceTest]::SendMessageW($canvas, 0x0202, [IntPtr]::Zero, (Position 2 2))
+    [void][InterfaceTest]::Texte($texte, 0x000C, [IntPtr]::Zero, 'Ma fenetre')
+    [void][InterfaceTest]::Texte($taille, 0x000C, [IntPtr]::Zero, '640x480')
+    Clic $appliquer
+    if ((Texte $edit) -notmatch 'window "Ma fenetre" size 640x480 light') { throw 'Modification de la fenetre incorrecte.' }
+    [void][InterfaceTest]::SendMessageW($types, 0x014E, [IntPtr]9, [IntPtr]::Zero)
+    Clic $ajouter
+    if ((Texte $edit) -notmatch 'status "Pret" at bottom') { throw 'Ajout de barre d etat incorrect.' }
     Clic $code
     if (-not [InterfaceTest]::IsWindowVisible($edit) -or [InterfaceTest]::IsWindowVisible($canvas)) { throw 'Retour au code incorrect.' }
+    $grand = "window `"Grand`" size 500x300 light`r`n" + ("    # ligne de remplissage pour tester le document long`r`n" * 1200)
+    [void][InterfaceTest]::Texte($edit, 0x000C, [IntPtr]::Zero, $grand)
+    Clic $visuel
+    [void][InterfaceTest]::SendMessageW($types, 0x014E, [IntPtr]0, [IntPtr]::Zero)
+    Clic $ajouter
+    $result = Texte $edit
+    if ($result.Length -lt $grand.Length -or $result -notmatch 'text vue_1 "Texte"') { throw 'Un document long a ete tronque ou le controle est absent.' }
     [void][InterfaceTest]::SendMessageW($edit, 0x00B9, [IntPtr]::Zero, [IntPtr]::Zero)
 } finally {
     if (-not $p.HasExited) { [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(3000)) { $p.Kill(); $p.WaitForExit() } }
