@@ -837,6 +837,9 @@ static void vex_load_list(HWND list, const char *path) {
         Control::Timer(milliseconds,_,_) => { c.push_str(&format!(" SetTimer(main_window, {timer}, {milliseconds}, NULL);\n")); timer+=1; }
         Control::Shortcut(_,_,_) | Control::Start(_) | Control::Close(_) | Control::Event(_,_,_) => ()
     }}
+    for control in &p.controls { if let Control::Panel(name,_,_,_,_) = control {
+        c.push_str(&format!(" SetWindowPos(field_{name}, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);\n"));
+    }}
     for control in &p.controls {
         let (name,is_edit) = match control {
             Control::Input(name,_,_,_,_) | Control::Textarea(name,_,_,_,_) => (name,true),
