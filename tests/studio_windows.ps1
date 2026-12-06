@@ -10,6 +10,7 @@ public static class StudioTest {
     [DllImport("kernel32.dll")] public static extern bool FreeLibrary(IntPtr module);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, IntPtr title);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr hwnd, uint msg, IntPtr w, StringBuilder text);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
 }
 '@
@@ -39,7 +40,9 @@ function Lancer-Studio([string]$Argument, [string]$Attendu, [bool]$Reparer) {
         if ($text -cne $Attendu) { throw "Contenu inattendu : [$text]" }
         if ($Reparer) {
             Remove-Item -LiteralPath 'HKCU:\Software\Classes\.vx' -Recurse -Force
-            [void][StudioTest]::PostMessageW($p.MainWindowHandle, 0x0111, [IntPtr]210, [IntPtr]::Zero)
+            $button = [StudioTest]::GetDlgItem($p.MainWindowHandle, 210)
+            if ($button -eq [IntPtr]::Zero) { throw 'Bouton association absent.' }
+            [void][StudioTest]::PostMessageW($button, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
             $deadline = [DateTime]::UtcNow.AddSeconds(10)
             do {
                 Start-Sleep -Milliseconds 100
@@ -65,6 +68,7 @@ try {
     Lancer-Studio $file "window `"École`" size 400x200 light`r`n" $true
     Lancer-Studio (Join-Path $dir 'absent.vx') '' $false
     Lancer-Studio $null '' $false
+    Lancer-Studio '' '' $false
     $command = (Get-Item -LiteralPath 'HKCU:\Software\Classes\Vex.SourceFile\shell\open\command').GetValue('')
     if ($command -cne ('"{0}" "%1"' -f $Studio)) { throw "Commande d'association incorrecte : $command" }
     $icon = (Get-Item -LiteralPath 'HKCU:\Software\Classes\Vex.SourceFile\DefaultIcon').GetValue('')

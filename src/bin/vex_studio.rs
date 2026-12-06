@@ -172,7 +172,7 @@ mod windows {
 
     fn inscrire_association() -> Result<(), String> {
         let local = env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA est indisponible.")?;
-        let studio = PathBuf::from(local).join("Vex/bin/vex_studio.exe");
+        let studio = PathBuf::from(local).join("Vex").join("bin").join("vex_studio.exe");
         if !studio.is_file() { return Err("Installez d'abord Vex Studio dans votre profil avec install.ps1.".into()); }
         let studio = studio.to_str().ok_or("Le chemin d'installation est invalide.")?;
         let command = format!("\"{studio}\" \"%1\"");
